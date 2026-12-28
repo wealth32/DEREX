@@ -40,16 +40,31 @@ def on_typing(data):
 @socketio.on("message")
 def on_message(data):
     if not isinstance(data, dict):
-        return
+        return {"ok": False}
     conversation = authorized_conversation(data.get("conversation_id"))
     content = data.get("content")
-    if conversation and isinstance(content, str) and content.strip():
-        content = content.strip()
-        message = Message(conversation_id=conversation.id, sender_id=current_user.id, content=content)
-        db.session.add(message)
-        db.session.commit()
-        emit("message", {"id": message.id, "content": content,
-                         "sender": current_user.full_name,
-                         "sender_id": current_user.id,
-                         "created_at": message.created_at.isoformat()},
-             room=str(conversation.id))
+    if (
+        not conversation
+        or not isinstance(content, str)
+        or not content.strip()
+        or len(content.strip()) > 5000
+    ):
+        return {"ok": False}
+
+    content = content.strip()
+    message = Message(
+        conversation_id=conversation.id,
+        sender_id=current_user.id,
+        content=content,
+    )
+    db.session.add(message)
+    db.session.commit()
+    payload = {
+        "id": message.id,
+        "content": content,
+        "sender": current_user.full_name,
+        "sender_id": current_user.id,
+        "created_at": message.created_at.isoformat(),
+    }
+    emit("message", payload, room=str(conversation.id))
+    return {"ok": True, "message": payload}

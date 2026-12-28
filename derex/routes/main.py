@@ -293,6 +293,9 @@ def send_message(conversation_id):
     content = (request.form.get("content") or "").strip()
     if conversation is None or current_user not in conversation.members:
         abort(404)
+    if len(content) > 5000:
+        flash("Messages must be 5,000 characters or fewer.", "error")
+        return redirect(url_for("main.messages", conversation_id=conversation_id))
     if content:
         db.session.add(Message(conversation_id=conversation.id, sender_id=current_user.id, content=content))
         db.session.commit()

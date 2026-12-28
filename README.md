@@ -35,6 +35,14 @@ Copy `.env.example` to `.env` and set a persistent secret and database URL. In d
 
 Set `SESSION_COOKIE_SECURE=true` when serving DEREX over HTTPS. The generated development secret is temporary, so set `SECRET_KEY` to keep sessions valid across restarts.
 
+## Render preview
+
+The root `render.yaml` defines a Render web service and PostgreSQL database. Connect the GitHub repository to Render as a Blueprint and provide the Twilio account SID, auth token, and sending number when prompted to enable production phone verification. Render generates the production session secret.
+
+The Blueprint currently uses Render's free plans for a no-cost preview. Free web services sleep when idle, and free PostgreSQL databases expire after 30 days; do not use this setup for permanent user data. Uploaded media also uses the web service's temporary filesystem. Upgrade the database and add durable media storage before using DEREX as a production service.
+
+The messaging page uses Socket.IO over a Gunicorn threaded worker with WebSocket support, and `/healthz` provides the deployment health check.
+
 ## Tests
 
 ```powershell

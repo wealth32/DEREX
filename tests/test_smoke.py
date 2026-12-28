@@ -5,7 +5,7 @@ import pytest
 from werkzeug.security import check_password_hash
 
 from derex import create_app
-from derex.extensions import db
+from derex.extensions import db, socketio
 from derex.models import Conversation, Message, PhoneVerification, User
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
@@ -276,6 +276,12 @@ def test_user_can_create_self_conversation_and_save_messages(client, app):
     assert response.status_code == 302
     page = client.get(response.headers["Location"])
     assert b"Remember this idea" in page.data
+    response = client.post(
+        f"/conversation/{conversation_id}/message",
+        data={"content": "x" * 5001},
+    )
+    assert response.status_code == 302
+    assert b"5,000 characters or fewer" in client.get(response.headers["Location"]).data
 
     with app.app_context():
         conversation = db.session.get(Conversation, conversation_id)
@@ -341,24 +347,69 @@ def test_socket_messages_require_conversation_membership(app, client, monkeypatc
 
         with app.test_request_context():
             login_user(owner)
-            on_message(None)
-            on_message({
+            assert on_message(None) == {"ok": False}
+            assert on_message({
                 "conversation_id": conversation_id,
                 "content": None,
-            })
-            on_message({
+            }) == {"ok": False}
+            result = on_message({
                 "conversation_id": conversation_id,
                 "content": "Saved over socket",
             })
+            assert result["ok"] is True
+            assert result["message"]["content"] == "Saved over socket"
+            assert on_message({
+                "conversation_id": conversation_id,
+                "content": "x" * 5001,
+            }) == {"ok": False}
             logout_user()
             login_user(stranger)
-            on_message({
+            assert on_message({
                 "conversation_id": conversation_id,
                 "content": "Should not persist",
-            })
+            }) == {"ok": False}
 
         messages = Message.query.filter_by(conversation_id=conversation_id).all()
         assert len(messages) == 1
         assert messages[0].content == "Saved over socket"
         assert messages[0].sender_id == owner.id
         assert len(emitted) == 1
+
+
+def test_socket_chat_delivers_messages_and_typing_to_members(app):
+    client = app.test_client()
+    user_id = create_logged_in_user(app, client, "realtime_owner")
+    response = client.post("/conversation/self")
+    conversation_id = int(response.headers["Location"].rsplit("/", 1)[1])
+
+    first_socket = socketio.test_client(app, flask_test_client=client)
+    second_socket = socketio.test_client(app, flask_test_client=client)
+    first_socket.emit("join", {"conversation_id": conversation_id})
+    second_socket.emit("join", {"conversation_id": conversation_id})
+
+    first_socket.emit("typing", {"conversation_id": conversation_id})
+    typing_events = second_socket.get_received()
+    assert any(event["name"] == "typing" for event in typing_events)
+
+    acknowledgement = first_socket.emit(
+        "message",
+        {"conversation_id": conversation_id, "content": "Hello in real time"},
+        callback=True,
+    )
+    assert acknowledgement["ok"] is True
+    assert acknowledgement["message"]["sender_id"] == user_id
+    received = second_socket.get_received()
+    message_events = [event for event in received if event["name"] == "message"]
+    assert message_events[0]["args"]["content"] == "Hello in real time"
+    with app.app_context():
+        message = Message.query.filter_by(conversation_id=conversation_id).one()
+        assert message.sender_id == user_id
+        assert message.content == "Hello in real time"
+    first_socket.disconnect()
+    second_socket.disconnect()
+
+
+def test_health_endpoint_is_public(app, client):
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    assert response.json == {"status": "ok"}

@@ -65,7 +65,8 @@
     </header>
     <div class="chat-messages" id="chat-messages" aria-live="polite">
       {% for message in chat_messages %}
-      <div class="chat-message {% if message.sender_id == current_user.id %}own{% endif %}">
+      <div class="chat-message {% if message.sender_id == current_user.id %}own{% endif %}"
+           data-message-id="{{ message.id }}">
         <span class="comment-avatar">{{ message.sender.full_name[0] }}</span>
         <div>
           <strong>{{ message.sender.full_name }}</strong>
@@ -81,10 +82,12 @@
       </div>
       {% endfor %}
     </div>
+    <p class="chat-status" id="chat-status" aria-live="polite"></p>
     <form class="chat-composer" method="post"
           action="{{ url_for('main.send_message', conversation_id=conversation.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <input name="content" placeholder="Write a message…" autocomplete="off" required aria-label="Message">
+      <input name="content" placeholder="Write a message…" autocomplete="off"
+             maxlength="5000" required aria-label="Message">
       <button type="submit">Send</button>
     </form>
     {% else %}
@@ -98,4 +101,5 @@
 </main>
 <script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 <script>window.DEREX_CONVERSATION={{ conversation.id if conversation else 'null' }};</script>
+<script>window.DEREX_USER_ID={{ current_user.id }};</script>
 {% endblock %}
