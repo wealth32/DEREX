@@ -7,7 +7,7 @@ from werkzeug.utils import secure_filename
 from flask import (Blueprint, abort, render_template, request, redirect, url_for, flash,
                    jsonify, send_file, send_from_directory)
 from flask_login import login_required, current_user
-from ..extensions import db
+from ..extensions import db, socketio
 from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
                       Conversation, Message, Story, Community, Page, Listing,
                       UserPreference, ProfilePhoto, PostMedia, StoryMedia)
@@ -402,7 +402,29 @@ def messages(conversation_id=None):
         conversation = db.session.get(Conversation, conversation_id)
         if conversation is None or current_user not in conversation.members:
             abort(404)
+        read_messages = conversation.messages.filter(
+            Message.sender_id != current_user.id,
+            Message.is_read.is_(False),
+        ).all()
+        read_message_ids = [message.id for message in read_messages]
+        for message in read_messages:
+            message.is_read = True
+        if read_message_ids:
+            db.session.commit()
+            for offset in range(0, len(read_message_ids), 100):
+                socketio.emit("read", {
+                    "conversation_id": conversation.id,
+                    "message_ids": read_message_ids[offset:offset + 100],
+                    "reader_id": current_user.id,
+                }, to=str(conversation.id))
         chat_messages = conversation.messages.order_by(Message.created_at.asc()).all()
+
+    conversation_peer = None
+    if conversation:
+        conversation_peer = next(
+            (member for member in conversation.members if member.id != current_user.id),
+            current_user,
+        )
 
     q = request.args.get("q", "").strip()
     users_query = User.query.filter(
@@ -417,6 +439,7 @@ def messages(conversation_id=None):
     users = users_query.limit(12).all()
     conversation_labels = {}
     latest_messages = {}
+    unread_counts = {}
     for item in conversations:
         if item.is_group:
             conversation_labels[item.id] = item.name or "Group conversation"
@@ -430,6 +453,18 @@ def messages(conversation_id=None):
         latest_messages[item.id] = item.messages.order_by(
             Message.created_at.desc()
         ).first()
+        unread_counts[item.id] = item.messages.filter(
+            Message.sender_id != current_user.id,
+            Message.is_read.is_(False),
+        ).count()
+
+    conversations.sort(
+        key=lambda item: (
+            latest_messages[item.id].created_at
+            if latest_messages[item.id] else item.created_at
+        ),
+        reverse=True,
+    )
 
     if q:
         query = q.casefold()
@@ -447,7 +482,9 @@ def messages(conversation_id=None):
         conversation=conversation,
         conversation_labels=conversation_labels,
         latest_messages=latest_messages,
+        unread_counts=unread_counts,
         chat_messages=chat_messages,
+        conversation_peer=conversation_peer,
         users=users,
         q=q,
     )
@@ -500,7 +537,20 @@ def send_message(conversation_id):
         flash("Messages must be 5,000 characters or fewer.", "error")
         return redirect(url_for("main.messages", conversation_id=conversation_id))
     if content:
-        db.session.add(Message(conversation_id=conversation.id, sender_id=current_user.id, content=content))
+        db.session.add(Message(
+            conversation_id=conversation.id,
+            sender_id=current_user.id,
+            content=content,
+        ))
+        for member in conversation.members:
+            if member.id != current_user.id:
+                db.session.add(Notification(
+                    recipient_id=member.id,
+                    actor_id=current_user.id,
+                    kind="message",
+                    text=f"{current_user.full_name} sent you a message",
+                    link=url_for("main.messages", conversation_id=conversation.id),
+                ))
         db.session.commit()
     return redirect(url_for("main.messages", conversation_id=conversation_id))
 

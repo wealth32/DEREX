@@ -175,15 +175,70 @@ document.addEventListener("DOMContentLoaded", () => {
     setTimeout(() => toast.classList.add("leaving"), 3800);
   });
 
+  document.querySelectorAll(".chat-composer textarea[name='content']").forEach((input) => {
+    const form = input.closest("form");
+    const sendButton = form?.querySelector('button[type="submit"]');
+    input.addEventListener("input", () => {
+      input.style.height = "auto";
+      input.style.height = `${Math.min(input.scrollHeight, 132)}px`;
+    });
+    input.addEventListener("keydown", (event) => {
+      if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+      event.preventDefault();
+      form?.requestSubmit(sendButton);
+    });
+  });
+
   if (window.io && window.DEREX_CONVERSATION) {
     const socket = io();
     const conversationId = window.DEREX_CONVERSATION;
     const box = document.getElementById("chat-messages");
     const form = document.querySelector(".chat-composer");
-    const input = form?.querySelector('input[name="content"]');
+    const input = form?.querySelector('textarea[name="content"]');
     const sendButton = form?.querySelector('button[type="submit"]');
     const status = document.getElementById("chat-status");
-    let typingTimeout;
+    const typingStatus = document.getElementById("chat-typing");
+    const typingDots = document.getElementById("typing-dots");
+    const isSelfChat = window.DEREX_IS_SELF_CHAT === true;
+    const isGroupChat = window.DEREX_IS_GROUP_CHAT === true;
+    const defaultTypingLabel = typingStatus?.textContent.trim() || "";
+    let remoteTypingTimeout;
+    let localTypingTimeout;
+    let isTyping = false;
+    let lastTypingSignalAt = 0;
+
+    function resetTypingIndicator() {
+      if (remoteTypingTimeout) window.clearTimeout(remoteTypingTimeout);
+      if (typingStatus) {
+        typingStatus.textContent = defaultTypingLabel;
+        typingStatus.classList.remove("is-typing");
+      }
+      if (typingDots) typingDots.hidden = true;
+    }
+
+    function stopTyping() {
+      if (localTypingTimeout) window.clearTimeout(localTypingTimeout);
+      if (!isTyping || !socket.connected) return;
+      socket.emit("typing", { conversation_id: conversationId, is_typing: false });
+      isTyping = false;
+      lastTypingSignalAt = 0;
+    }
+
+    function startTyping() {
+      if (!socket.connected) return;
+      const now = Date.now();
+      if (!isTyping || now - lastTypingSignalAt >= 1000) {
+        socket.emit("typing", { conversation_id: conversationId, is_typing: true });
+        isTyping = true;
+        lastTypingSignalAt = now;
+      }
+    }
+
+    function notifyRead(messageIds) {
+      if (!socket.connected || isSelfChat || document.visibilityState !== "visible") return false;
+      socket.emit("read", { conversation_id: conversationId, message_ids: messageIds });
+      return true;
+    }
 
     function appendMessage(message) {
       if (!box || !message || message.id == null) return;
@@ -192,8 +247,11 @@ document.addEventListener("DOMContentLoaded", () => {
 
       box.querySelector(".chat-empty")?.remove();
       const row = document.createElement("div");
-      row.className = `chat-message${Number(message.sender_id) === Number(window.DEREX_USER_ID) ? " own" : ""}`;
+      const isOwnMessage = Number(message.sender_id) === Number(window.DEREX_USER_ID);
+      row.className = `chat-message${isOwnMessage ? " own" : ""}`;
       row.dataset.messageId = messageId;
+      row.dataset.senderId = String(message.sender_id);
+      row.dataset.isRead = String(Boolean(message.is_read));
 
       const avatar = document.createElement("span");
       avatar.className = "comment-avatar avatar";
@@ -206,37 +264,100 @@ document.addEventListener("DOMContentLoaded", () => {
         avatar.append(image);
       }
       const details = document.createElement("div");
-      const sender = document.createElement("strong");
-      sender.textContent = message.sender || "Member";
+      details.className = "chat-bubble";
+      if (isGroupChat && !isOwnMessage) {
+        const sender = document.createElement("strong");
+        sender.textContent = message.sender || "Member";
+        details.append(sender);
+      }
       const content = document.createElement("p");
       content.textContent = message.content;
-      const timestamp = document.createElement("small");
+      const meta = document.createElement("small");
+      meta.className = "chat-message-meta";
+      const timestamp = document.createElement("time");
       const date = new Date(message.created_at);
-      timestamp.textContent = Number.isNaN(date.getTime())
-        ? ""
-        : date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      if (!Number.isNaN(date.getTime())) {
+        timestamp.dateTime = date.toISOString();
+        timestamp.textContent = date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+      }
+      meta.append(timestamp);
+      if (isOwnMessage && !isSelfChat) {
+        const receipt = document.createElement("span");
+        receipt.className = `message-receipt${message.is_read ? " is-read" : ""}`;
+        receipt.dataset.messageReceipt = "";
+        receipt.textContent = message.is_read ? "Read" : "Sent";
+        meta.append(receipt);
+      }
 
-      details.append(sender, content, timestamp);
+      details.append(content, meta);
       row.append(avatar, details);
       box.appendChild(row);
       box.scrollTop = box.scrollHeight;
     }
 
+    function markMessagesAsRead() {
+      if (!box || isSelfChat || document.visibilityState !== "visible") return;
+      const unreadIds = Array.from(box.querySelectorAll('.chat-message[data-is-read="false"]'))
+        .filter((row) => Number(row.dataset.senderId) !== Number(window.DEREX_USER_ID))
+        .map((row) => Number(row.dataset.messageId));
+      for (let offset = 0; offset < unreadIds.length; offset += 100) {
+        const batch = unreadIds.slice(offset, offset + 100);
+        if (!notifyRead(batch)) return;
+        const batchIds = new Set(batch.map(String));
+        box.querySelectorAll('.chat-message[data-is-read="false"]').forEach((row) => {
+          if (batchIds.has(row.dataset.messageId)) row.dataset.isRead = "true";
+        });
+      }
+    }
+
     socket.on("connect", () => {
       socket.emit("join", { conversation_id: conversationId });
       if (status) status.textContent = "";
+      if (input?.value.trim()) startTyping();
+      markMessagesAsRead();
     });
     socket.on("connect_error", () => {
-      if (status) status.textContent = "Live chat is reconnecting. You can still send with the form.";
+      if (status) status.textContent = "Reconnecting. You can still send a message.";
     });
-    socket.on("message", appendMessage);
+    socket.on("disconnect", () => {
+      isTyping = false;
+      lastTypingSignalAt = 0;
+      if (status) status.textContent = "Reconnecting. You can still send a message.";
+    });
+    socket.on("message", (message) => {
+      appendMessage(message);
+      resetTypingIndicator();
+      if (Number(message.sender_id) !== Number(window.DEREX_USER_ID) && message.id != null
+        && notifyRead([Number(message.id)])) {
+        const row = Array.from(box?.querySelectorAll(".chat-message") || [])
+          .find((item) => item.dataset.messageId === String(message.id));
+        if (row) row.dataset.isRead = "true";
+      }
+    });
     socket.on("typing", (event) => {
-      if (!status || Number(event.conversation_id) !== Number(conversationId)) return;
-      status.textContent = `${event.username} is typing…`;
-      window.clearTimeout(typingTimeout);
-      typingTimeout = window.setTimeout(() => {
-        status.textContent = "";
-      }, 1800);
+      if (!typingStatus || Number(event.conversation_id) !== Number(conversationId)) return;
+      if (!event.is_typing) {
+        resetTypingIndicator();
+        return;
+      }
+      if (remoteTypingTimeout) window.clearTimeout(remoteTypingTimeout);
+      typingStatus.textContent = `${event.display_name || event.username} is typing`;
+      typingStatus.classList.add("is-typing");
+      if (typingDots) typingDots.hidden = false;
+      remoteTypingTimeout = window.setTimeout(resetTypingIndicator, 2800);
+    });
+    socket.on("read", (event) => {
+      if (!box || Number(event.conversation_id) !== Number(conversationId)) return;
+      const readIds = new Set((event.message_ids || []).map(String));
+      box.querySelectorAll(".chat-message.own[data-message-id]").forEach((row) => {
+        if (!readIds.has(row.dataset.messageId)) return;
+        row.dataset.isRead = "true";
+        const receipt = row.querySelector("[data-message-receipt]");
+        if (receipt) {
+          receipt.textContent = "Read";
+          receipt.classList.add("is-read");
+        }
+      });
     });
 
     form?.addEventListener("submit", (event) => {
@@ -245,6 +366,7 @@ document.addEventListener("DOMContentLoaded", () => {
       if (!content) return;
 
       event.preventDefault();
+      stopTyping();
       sendButton.disabled = true;
       if (status) status.textContent = "Sending…";
       socket.timeout(8000).emit(
@@ -257,6 +379,7 @@ document.addEventListener("DOMContentLoaded", () => {
             return;
           }
           input.value = "";
+          input.style.height = "auto";
           if (status) status.textContent = "";
           appendMessage(response.message);
           input.focus();
@@ -265,9 +388,14 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     input?.addEventListener("input", () => {
-      if (socket.connected && input.value.trim()) {
-        socket.emit("typing", { conversation_id: conversationId });
+      if (!input.value.trim()) {
+        stopTyping();
+        return;
       }
+      startTyping();
+      if (localTypingTimeout) window.clearTimeout(localTypingTimeout);
+      localTypingTimeout = window.setTimeout(stopTyping, 1200);
     });
+    document.addEventListener("visibilitychange", markMessagesAsRead);
   }
 });

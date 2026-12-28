@@ -94,7 +94,7 @@ def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client
     response = client.post("/conversation/self")
     conversation_id = int(response.headers["Location"].rsplit("/", 1)[1])
     messages = client.get(f"/messages/{conversation_id}").get_data(as_text=True)
-    assert "Open saved messages" in messages
+    assert "New message" in messages
     assert "Saved messages" in messages
     assert "✎" not in messages
 
@@ -561,9 +561,23 @@ def test_socket_chat_delivers_messages_and_typing_to_members(app):
     first_socket.emit("join", {"conversation_id": conversation_id})
     second_socket.emit("join", {"conversation_id": conversation_id})
 
-    first_socket.emit("typing", {"conversation_id": conversation_id})
+    first_socket.emit("typing", {
+        "conversation_id": conversation_id,
+        "is_typing": True,
+    })
     typing_events = second_socket.get_received()
-    assert any(event["name"] == "typing" for event in typing_events)
+    typing_event = next(event for event in typing_events if event["name"] == "typing")
+    assert typing_event["args"][0]["display_name"] == "Realtime_Owner"
+    assert typing_event["args"][0]["is_typing"] is True
+    first_socket.emit("typing", {
+        "conversation_id": conversation_id,
+        "is_typing": False,
+    })
+    stopped_typing = second_socket.get_received()
+    assert any(
+        event["name"] == "typing" and event["args"][0]["is_typing"] is False
+        for event in stopped_typing
+    )
 
     acknowledgement = first_socket.emit(
         "message",
@@ -607,12 +621,104 @@ def test_direct_message_creates_notification_for_other_members(app, client):
         callback=True,
     )
     assert acknowledgement["ok"] is True
+    fallback = client.post(
+        f"/conversation/{conversation_id}/message",
+        data={"content": "Sent after reconnect"},
+    )
+    assert fallback.status_code == 302
     with app.app_context():
-        notification = Notification.query.filter_by(
+        notifications = Notification.query.filter_by(
             recipient_id=recipient_id, kind="message"
-        ).one()
+        ).order_by(Notification.id.asc()).all()
+        assert len(notifications) == 2
+        notification = notifications[0]
         assert notification.text == "Message_Sender sent you a message"
         assert notification.link == f"/messages/{conversation_id}"
+        assert Message.query.filter_by(conversation_id=conversation_id).count() == 2
+    socket.disconnect()
+
+
+def test_opening_chat_marks_unread_messages_read_and_shows_receipt(app, client):
+    owner_id = create_logged_in_user(app, client, "receipt_owner")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        peer = User(
+            full_name="Receipt Peer",
+            username="receipt_peer",
+            email="receipt-peer@example.test",
+            is_verified=True,
+        )
+        peer.set_password("SecurePass123")
+        conversation = Conversation(members=[owner, peer])
+        db.session.add(conversation)
+        db.session.commit()
+        message = Message(
+            conversation_id=conversation.id,
+            sender_id=peer.id,
+            content="Are you there?",
+        )
+        db.session.add(message)
+        db.session.commit()
+        conversation_id = conversation.id
+        message_id = message.id
+
+    chats = client.get("/messages").get_data(as_text=True)
+    assert 'aria-label="1 unread messages"' in chats
+    client.get(f"/messages/{conversation_id}")
+    with app.app_context():
+        assert db.session.get(Message, message_id).is_read
+
+    client.get("/logout")
+    login_response = client.post("/login", data={
+        "identity": "receipt_peer",
+        "password": "SecurePass123",
+    })
+    assert login_response.status_code == 302
+    sent_messages = client.get(f"/messages/{conversation_id}").get_data(as_text=True)
+    assert "Are you there?" in sent_messages
+    assert "Read" in sent_messages
+
+
+def test_socket_read_marks_only_other_members_messages_read(app, client):
+    owner_id = create_logged_in_user(app, client, "read_owner")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        peer = User(
+            full_name="Read Peer",
+            username="read_peer",
+            email="read-peer@example.test",
+            is_verified=True,
+        )
+        peer.set_password("SecurePass123")
+        conversation = Conversation(members=[owner, peer])
+        db.session.add(conversation)
+        db.session.commit()
+        incoming = Message(
+            conversation_id=conversation.id,
+            sender_id=peer.id,
+            content="Please read this",
+        )
+        outgoing = Message(
+            conversation_id=conversation.id,
+            sender_id=owner.id,
+            content="This is mine",
+        )
+        db.session.add_all([incoming, outgoing])
+        db.session.commit()
+        conversation_id = conversation.id
+        incoming_id = incoming.id
+        outgoing_id = outgoing.id
+
+    socket = socketio.test_client(app, flask_test_client=client)
+    acknowledgement = socket.emit(
+        "read",
+        {"conversation_id": conversation_id, "message_ids": [incoming_id, outgoing_id]},
+        callback=True,
+    )
+    assert acknowledgement == {"ok": True, "message_ids": [incoming_id]}
+    with app.app_context():
+        assert db.session.get(Message, incoming_id).is_read
+        assert not db.session.get(Message, outgoing_id).is_read
     socket.disconnect()
 
 
