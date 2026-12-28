@@ -137,6 +137,52 @@ def publish_message_notifications(message, notifications):
             )
 
 
+def publish_notification(notification):
+    app = current_app._get_current_object()
+    recipient_id = notification.recipient_id
+    sender = notification.actor
+    unread_count = Notification.query.filter_by(
+        recipient_id=recipient_id, is_read=False
+    ).count()
+    payload = {
+        "id": notification.id,
+        "kind": notification.kind,
+        "sender": sender.full_name if sender else "Friend Hub",
+        "sender_id": sender.id if sender else None,
+        "avatar_url": "",
+        "preview": notification.text,
+        "link": notification.link,
+        "created_at": notification.created_at.isoformat(),
+        "unread_count": unread_count,
+    }
+    socketio.emit("notification:new", payload, to=user_room(recipient_id))
+
+    preference = db.session.get(NotificationPreference, recipient_id)
+    if (
+        preference
+        and preference.browser_push
+        and app.config.get("VAPID_PUBLIC_KEY")
+        and app.config.get("VAPID_PRIVATE_KEY")
+        and app.config.get("VAPID_CLAIMS_EMAIL")
+    ):
+        push_payload = {
+            "id": notification.id,
+            "title": sender.full_name if sender else "Friend Hub",
+            "body": notification.text,
+            "icon": url_for(
+                "static",
+                filename="images/friend-hub-logo.jpg",
+                _external=True,
+            ),
+            "url": notification.link,
+        }
+        from .push import send_push_notification
+
+        socketio.start_background_task(
+            send_push_notification, app, recipient_id, push_payload
+        )
+
+
 def mark_receipts_read(message_ids, user_id):
     if not message_ids:
         return

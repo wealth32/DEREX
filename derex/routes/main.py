@@ -22,6 +22,7 @@ from ..message_service import (
     mark_message_notifications_read,
     mark_receipts_read,
     message_payload,
+    publish_notification,
     publish_message_notifications,
 )
 from ..privacy import (
@@ -317,11 +318,17 @@ def react(post_id):
     else:
         db.session.add(Reaction(post_id=post_id, user_id=current_user.id, kind=kind))
         if post.author_id != current_user.id:
-            db.session.add(Notification(recipient_id=post.author_id, actor_id=current_user.id,
-                                        kind="reaction",
-                                        text=f"{current_user.full_name} reacted to your post",
-                                        link=url_for("main.feed", _anchor=f"post-{post.id}")))
+            notification = Notification(
+                recipient_id=post.author_id,
+                actor_id=current_user.id,
+                kind="reaction",
+                text=f"{current_user.full_name} reacted to your post",
+                link=url_for("main.feed", _anchor=f"post-{post.id}"),
+            )
+            db.session.add(notification)
     db.session.commit()
+    if "notification" in locals():
+        publish_notification(notification)
     if request.accept_mimetypes.best == "application/json":
         return jsonify({"ok": True})
     return redirect(request.referrer or url_for("main.feed"))
@@ -337,11 +344,17 @@ def comment(post_id):
     if content:
         db.session.add(Comment(post_id=post_id, user_id=current_user.id, content=content))
         if post and post.author_id != current_user.id:
-            db.session.add(Notification(recipient_id=post.author_id, actor_id=current_user.id,
-                                        kind="comment",
-                                        text=f"{current_user.full_name} commented on your post",
-                                        link=url_for("main.feed", _anchor=f"post-{post.id}")))
+            notification = Notification(
+                recipient_id=post.author_id,
+                actor_id=current_user.id,
+                kind="comment",
+                text=f"{current_user.full_name} commented on your post",
+                link=url_for("main.feed", _anchor=f"post-{post.id}"),
+            )
+            db.session.add(notification)
         db.session.commit()
+        if "notification" in locals():
+            publish_notification(notification)
     return redirect(url_for("main.feed"))
 
 
@@ -540,11 +553,16 @@ def send_friend_request(user_id):
                                               status="pending").first()
     if not existing:
         db.session.add(FriendRequest(sender_id=current_user.id, recipient_id=user_id))
-        db.session.add(Notification(recipient_id=user_id, actor_id=current_user.id,
-                                    kind="friend",
-                                    text=f"{current_user.full_name} sent you a friend request",
-                                    link=url_for("main.friends")))
+        notification = Notification(
+            recipient_id=user_id,
+            actor_id=current_user.id,
+            kind="friend",
+            text=f"{current_user.full_name} sent you a friend request",
+            link=url_for("main.friends"),
+        )
+        db.session.add(notification)
         db.session.commit()
+        publish_notification(notification)
     return redirect(url_for("main.friends"))
 
 
@@ -559,16 +577,19 @@ def respond_friend_request(request_id, action):
                 req.sender.friends.append(current_user)
             if current_user.friends.filter_by(id=req.sender.id).first() is None:
                 current_user.friends.append(req.sender)
-            db.session.add(Notification(
+            notification = Notification(
                 recipient_id=req.sender_id,
                 actor_id=current_user.id,
                 kind="friend_accept",
                 text=f"{current_user.full_name} accepted your friend request",
                 link=url_for("main.friends"),
-            ))
+            )
+            db.session.add(notification)
         elif action == "reject":
             req.status = "rejected"
         db.session.commit()
+        if action == "accept":
+            publish_notification(notification)
     return redirect(url_for("main.friends"))
 
 
@@ -1013,6 +1034,7 @@ def create_event():
         invite_ids.update(
             group_member_ids - {current_user.id} - blocked_user_ids(current_user.id)
         )
+    notifications = []
     for user_id in invite_ids:
         db.session.add(EventInvite(
             event_id=event.id,
@@ -1020,14 +1042,18 @@ def create_event():
             status="going" if user_id == current_user.id else "invited",
         ))
         if user_id != current_user.id:
-            db.session.add(Notification(
+            notification = Notification(
                 recipient_id=user_id,
                 actor_id=current_user.id,
                 kind="event",
                 text=f"{current_user.full_name} invited you to {event.title}",
                 link=url_for("main.events"),
-            ))
+            )
+            db.session.add(notification)
+            notifications.append(notification)
     db.session.commit()
+    for notification in notifications:
+        publish_notification(notification)
     flash("Your event is ready. Invitees can RSVP or add it to their calendar.", "success")
     return redirect(url_for("main.events"))
 
@@ -1047,14 +1073,17 @@ def rsvp_event(event_id):
         db.session.add(invite)
     invite.status = status
     if event.creator_id != current_user.id:
-        db.session.add(Notification(
+        notification = Notification(
             recipient_id=event.creator_id,
             actor_id=current_user.id,
             kind="event_rsvp",
             text=f"{current_user.full_name} is {status.replace('_', ' ')} for {event.title}",
             link=url_for("main.events"),
-        ))
+        )
+        db.session.add(notification)
     db.session.commit()
+    if "notification" in locals():
+        publish_notification(notification)
     return redirect(url_for("main.events"))
 
 
