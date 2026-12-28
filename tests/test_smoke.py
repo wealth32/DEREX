@@ -1,12 +1,16 @@
 import io
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
 from derex import create_app
 from derex.extensions import db, socketio
 from derex.models import (
-    Community, Conversation, FriendRequest, Message, Notification, Page, Post,
-    PostMedia, ProfilePhoto, Story, StoryMedia, User, UserPreference,
+    Community, ContentReport, Conversation, Event, EventInvite, FriendRequest,
+    Message, MessageNotification, MessageReceipt, Notification,
+    NotificationPreference, Page, Post, PostMedia, ProfilePhoto, PushSubscription,
+    Story, StoryAudience, StoryMedia, StoryView, ThemePreference, User, UserBlock,
+    UserPreference,
 )
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
@@ -257,6 +261,14 @@ def test_notification_inbox_badge_and_mark_all_read(app, client):
 def test_story_video_persists_and_has_a_playable_viewer(client, app):
     create_logged_in_user(app, client, "story_member")
     video_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"
+    empty_story = client.post(
+        "/stories/create",
+        data={"content": "", "audience": "Friends"},
+        follow_redirects=True,
+    )
+    assert "Add a caption or upload a photo or video." in empty_story.get_data(as_text=True)
+    with app.app_context():
+        assert Story.query.count() == 0
     response = client.post(
         "/stories/create",
         data={
@@ -270,14 +282,15 @@ def test_story_video_persists_and_has_a_playable_viewer(client, app):
         story = Story.query.one()
         assert story.media_type == "video"
         story_id = story.id
+        author_id = story.author_id
         media = db.session.get(StoryMedia, story_id)
         assert media.content_type == "video/mp4"
         assert media.data == video_bytes
     page = client.get("/stories").get_data(as_text=True)
-    assert f'id="story-{story_id}"' in page
-    assert f'data-story-open="story-view-{story_id}"' in page
+    assert f'id="story-group-{author_id}"' in page
+    assert f'data-story-id="{story_id}"' in page
     assert f'<video src="/story-media/{story_id}" controls autoplay muted playsinline>' in page
-    assert "expires in 24 hours" in page
+    assert "disappear after 24 hours" in page
     served = client.get(f"/story-media/{story_id}")
     assert served.status_code == 200
     assert served.mimetype == "video/mp4"
@@ -655,6 +668,113 @@ def test_direct_message_creates_notification_for_other_members(app, client):
     socket.disconnect()
 
 
+def test_two_accounts_receive_realtime_message_and_read_receipts(app):
+    sender_client = app.test_client()
+    recipient_client = app.test_client()
+    sender_id = create_logged_in_user(app, sender_client, "live_sender")
+    recipient_id = create_logged_in_user(app, recipient_client, "live_recipient")
+    with app.app_context():
+        sender = db.session.get(User, sender_id)
+        recipient = db.session.get(User, recipient_id)
+        conversation = Conversation(members=[sender, recipient])
+        db.session.add(conversation)
+        db.session.commit()
+        conversation_id = conversation.id
+
+    sender_socket = socketio.test_client(app, flask_test_client=sender_client)
+    recipient_socket = socketio.test_client(app, flask_test_client=recipient_client)
+    sender_socket.emit("join", {"conversation_id": conversation_id})
+    recipient_socket.emit("join", {"conversation_id": conversation_id})
+    acknowledgement = sender_socket.emit(
+        "message",
+        {"conversation_id": conversation_id, "content": "Hi from the other account"},
+        callback=True,
+    )
+    assert acknowledgement["ok"] is True
+    assert acknowledgement["message"]["sender"] == "Live_Sender"
+
+    recipient_events = recipient_socket.get_received()
+    incoming = next(event for event in recipient_events if event["name"] == "message")
+    alert = next(
+        event for event in recipient_events if event["name"] == "notification:new"
+    )
+    message_id = incoming["args"]["id"]
+    assert incoming["args"]["content"] == "Hi from the other account"
+    alert_payload = alert["args"][0]
+    assert alert_payload["sender"] == "Live_Sender"
+    assert alert_payload["preview"] == "Hi from the other account"
+    assert alert_payload["link"] == f"/messages/{conversation_id}"
+    assert alert_payload["unread_count"] == 1
+
+    delivered = recipient_socket.emit(
+        "delivered",
+        {"conversation_id": conversation_id, "message_ids": [message_id]},
+        callback=True,
+    )
+    assert delivered == {"ok": True, "message_ids": [message_id]}
+    sender_events = sender_socket.get_received()
+    assert any(event["name"] == "delivered" for event in sender_events)
+
+    read = recipient_socket.emit(
+        "read",
+        {"conversation_id": conversation_id, "message_ids": [message_id]},
+        callback=True,
+    )
+    assert read == {"ok": True, "message_ids": [message_id]}
+    sender_events = sender_socket.get_received()
+    assert any(event["name"] == "read" for event in sender_events)
+    with app.app_context():
+        message = db.session.get(Message, message_id)
+        receipt = db.session.get(MessageReceipt, (message_id, recipient_id))
+        link = db.session.get(MessageNotification, (message_id, recipient_id))
+        notification = db.session.get(Notification, link.notification_id)
+        assert message.is_read
+        assert receipt.delivered_at is not None
+        assert receipt.read_at is not None
+        assert notification.is_read
+    sender_socket.disconnect()
+    recipient_socket.disconnect()
+
+
+def test_push_subscriptions_and_notification_preferences_are_account_scoped(app):
+    owner_client = app.test_client()
+    owner_id = create_logged_in_user(app, owner_client, "push_owner")
+    response = owner_client.post("/settings", data={
+        "action": "notifications",
+        "sound_enabled": "on",
+        "show_previews": "on",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        app.config["VAPID_PUBLIC_KEY"] = "public-test-key"
+        app.config["VAPID_PRIVATE_KEY"] = "private-test-key"
+        app.config["VAPID_CLAIMS_EMAIL"] = "mailto:test@example.test"
+    subscription = {
+        "endpoint": "https://fcm.googleapis.com/fcm/send/private-test-endpoint",
+        "keys": {"p256dh": "A" * 65, "auth": "B" * 22},
+    }
+    saved = owner_client.post("/api/push-subscriptions", json=subscription)
+    assert saved.status_code == 200
+    assert owner_client.post(
+        "/api/push-subscriptions",
+        json={**subscription, "endpoint": "http://127.0.0.1/push"},
+    ).status_code == 400
+
+    other_client = app.test_client()
+    other_id = create_logged_in_user(app, other_client, "push_other")
+    assert other_client.post("/api/push-subscriptions/disable").status_code == 200
+    with app.app_context():
+        preference = db.session.get(NotificationPreference, owner_id)
+        assert preference is not None
+        assert not preference.message_notifications
+        assert preference.sound_enabled
+        assert preference.browser_push
+        assert db.session.get(NotificationPreference, other_id) is None
+        stored = PushSubscription.query.filter_by(user_id=owner_id).one()
+        assert stored.endpoint == subscription["endpoint"]
+        assert PushSubscription.query.filter_by(user_id=other_id).count() == 0
+
+
 def test_opening_chat_marks_unread_messages_read_and_shows_receipt(app, client):
     owner_id = create_logged_in_user(app, client, "receipt_owner")
     with app.app_context():
@@ -743,3 +863,305 @@ def test_health_endpoint_is_public(app, client):
     response = client.get("/healthz")
     assert response.status_code == 200
     assert response.json == {"status": "ok"}
+
+
+def test_post_visibility_and_blocking_are_enforced(app, client):
+    owner_id = create_logged_in_user(app, client, "visibility_owner")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        friend = User(
+            full_name="Visibility Friend", username="visibility_friend",
+            email="visibility-friend@example.test", is_verified=True,
+        )
+        outsider = User(
+            full_name="Visibility Outsider", username="visibility_outsider",
+            email="visibility-outsider@example.test", is_verified=True,
+        )
+        friend.set_password("SecurePass123")
+        outsider.set_password("SecurePass123")
+        owner.friends.append(friend)
+        friend.friends.append(owner)
+        public_post = Post(
+            author_id=owner_id, content="Public post", audience="Public",
+            media="public.jpg", media_type="image",
+        )
+        friends_post = Post(
+            author_id=owner_id, content="Friends post", audience="Friends",
+            media="friends.jpg", media_type="image",
+        )
+        private_post = Post(
+            author_id=owner_id, content="Private post", audience="Only me",
+        )
+        db.session.add_all([friend, outsider, public_post, friends_post, private_post])
+        db.session.flush()
+        db.session.add_all([
+            PostMedia(post_id=public_post.id, content_type="image/jpeg", data=b"\xff\xd8\xffpublic"),
+            PostMedia(post_id=friends_post.id, content_type="image/jpeg", data=b"\xff\xd8\xfffriends"),
+        ])
+        friend_id, outsider_id = friend.id, outsider.id
+        public_id, friends_id = public_post.id, friends_post.id
+        db.session.commit()
+
+    client.get("/logout")
+    friend_client = app.test_client()
+    response = friend_client.post("/login", data={
+        "identity": "visibility_friend", "password": "SecurePass123",
+    })
+    assert response.status_code == 302
+    with friend_client.session_transaction() as session:
+        assert session.get("_user_id") == str(friend_id)
+
+    friend_feed = friend_client.get("/feed").get_data(as_text=True)
+    assert friend_client.get(f"/post-media/{friends_id}").status_code == 200
+    friend_client.get("/logout")
+    outsider_client = app.test_client()
+    response = outsider_client.post("/login", data={
+        "identity": "visibility_outsider", "password": "SecurePass123",
+    })
+    assert response.status_code == 302
+    with outsider_client.session_transaction() as session:
+        assert session.get("_user_id") == str(outsider_id)
+    outsider_feed = outsider_client.get("/feed").get_data(as_text=True)
+    assert "Public post" in friend_feed and "Friends post" in friend_feed
+    assert "Private post" not in friend_feed
+    assert "Public post" in outsider_feed
+    assert "Friends post" not in outsider_feed
+    assert "Private post" not in outsider_feed
+    assert outsider_client.get(f"/post-media/{friends_id}").status_code == 404
+
+    outsider_client.post(f"/users/{owner_id}/block")
+    blocked_feed = outsider_client.get("/feed").get_data(as_text=True)
+    assert "Public post" not in blocked_feed
+    assert outsider_client.get(f"/post-media/{public_id}").status_code == 404
+    assert outsider_client.get(f"/profile/visibility_owner").status_code == 404
+    with app.app_context():
+        assert UserBlock.query.filter_by(
+            blocker_id=outsider_id, blocked_id=owner_id
+        ).count() == 1
+        assert db.session.get(User, friend_id) is not None
+
+
+def test_story_audience_and_story_views_are_enforced(app, client):
+    owner_id = create_logged_in_user(app, client, "story_privacy_owner")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        friend = User(
+            full_name="Story Friend", username="story_friend",
+            email="story-friend@example.test", is_verified=True,
+        )
+        stranger = User(
+            full_name="Story Stranger", username="story_stranger",
+            email="story-stranger@example.test", is_verified=True,
+        )
+        friend.set_password("SecurePass123")
+        stranger.set_password("SecurePass123")
+        owner.friends.append(friend)
+        friend.friends.append(owner)
+        db.session.add_all([friend, stranger])
+        db.session.commit()
+        friend_id, stranger_id = friend.id, stranger.id
+    response = client.post(
+        "/stories/create",
+        data={
+            "content": "Friends only story",
+            "audience": "Friends",
+            "media": (io.BytesIO(b"\xff\xd8\xffstory"), "story.jpg"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        story = Story.query.one()
+        story_id = story.id
+        assert db.session.get(StoryAudience, story_id).audience == "Friends"
+
+    client.get("/logout")
+    friend_client = app.test_client()
+    assert friend_client.post("/login", data={
+        "identity": "story_friend", "password": "SecurePass123",
+    }).status_code == 302
+    with friend_client.session_transaction() as session:
+        assert session.get("_user_id") == str(friend_id)
+    friend_page = friend_client.get("/stories").get_data(as_text=True)
+    assert f'data-story-id="{story_id}"' in friend_page
+    assert f'data-story-open="story-viewer-{owner_id}"' in friend_page
+    assert f'<dialog class="story-dialog" id="story-viewer-{owner_id}"' in friend_page
+    assert friend_client.get(f"/story-media/{story_id}").status_code == 200
+    assert friend_client.post(f"/stories/{story_id}/view").json == {"ok": True}
+    assert friend_client.post(f"/stories/{story_id}/view").json == {"ok": True}
+
+    friend_client.get("/logout")
+    stranger_client = app.test_client()
+    assert stranger_client.post("/login", data={
+        "identity": "story_stranger", "password": "SecurePass123",
+    }).status_code == 302
+    with stranger_client.session_transaction() as session:
+        assert session.get("_user_id") == str(stranger_id)
+    stranger_page = stranger_client.get("/stories").get_data(as_text=True)
+    assert f'data-story-id="{story_id}"' not in stranger_page
+    assert stranger_client.get(f"/story-media/{story_id}").status_code == 404
+    assert stranger_client.post(f"/stories/{story_id}/view").status_code == 404
+    with app.app_context():
+        assert StoryView.query.filter_by(
+            story_id=story_id, viewer_id=friend_id
+        ).count() == 1
+        assert StoryView.query.filter_by(
+            story_id=story_id, viewer_id=stranger_id
+        ).count() == 0
+
+
+def test_events_can_invite_a_group_and_export_a_reminder(app, client):
+    owner_id = create_logged_in_user(app, client, "event_owner")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        friend = User(
+            full_name="Event Friend", username="event_friend",
+            email="event-friend@example.test", is_verified=True,
+        )
+        friend.set_password("SecurePass123")
+        group = Community(name="Event group", owner=owner, privacy="Public")
+        group.members.append(friend)
+        db.session.add_all([friend, group])
+        db.session.commit()
+        friend_id, group_id = friend.id, group.id
+
+    starts_at = (datetime.now(timezone.utc) + timedelta(days=2)).replace(
+        microsecond=0
+    ).isoformat().replace("+00:00", "Z")
+    response = client.post("/events/create", data={
+        "title": "Community picnic",
+        "description": "Bring something to share.",
+        "location": "Riverside Park",
+        "starts_at_utc": starts_at,
+        "group_id": str(group_id),
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        event = Event.query.one()
+        event_id = event.id
+        assert EventInvite.query.filter_by(
+            event_id=event_id, user_id=friend_id, status="invited"
+        ).one()
+        assert Notification.query.filter_by(
+            recipient_id=friend_id, kind="event"
+        ).count() == 1
+
+    client.get("/logout")
+    friend_client = app.test_client()
+    assert friend_client.post("/login", data={
+        "identity": "event_friend", "password": "SecurePass123",
+    }).status_code == 302
+    with friend_client.session_transaction() as session:
+        assert session.get("_user_id") == str(friend_id)
+    event_page = friend_client.get("/events").get_data(as_text=True)
+    assert "Community picnic" in event_page
+    assert "Add to calendar" in event_page
+    assert friend_client.post(
+        f"/events/{event_id}/rsvp", data={"status": "interested"}
+    ).status_code == 302
+    calendar = friend_client.get(f"/events/{event_id}/calendar")
+    assert calendar.status_code == 200
+    assert calendar.mimetype == "text/calendar"
+    assert b"TRIGGER:-PT1H" in calendar.data
+    assert b"SUMMARY:Community picnic" in calendar.data
+    with app.app_context():
+        assert db.session.get(EventInvite, (event_id, friend_id)).status == "interested"
+
+
+def test_discover_ranks_connections_and_excludes_blocked_users(app, client):
+    owner_id = create_logged_in_user(app, client, "discover_owner")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        mutual = User(
+            full_name="Mutual Friend", username="discover_mutual",
+            email="discover-mutual@example.test", is_verified=True,
+        )
+        candidate = User(
+            full_name="Suggested Member", username="discover_candidate",
+            email="discover-candidate@example.test", is_verified=True,
+        )
+        blocked = User(
+            full_name="Hidden Member", username="discover_hidden",
+            email="discover-hidden@example.test", is_verified=True,
+        )
+        mutual.set_password("SecurePass123")
+        candidate.set_password("SecurePass123")
+        blocked.set_password("SecurePass123")
+        owner.friends.append(mutual)
+        mutual.friends.append(owner)
+        candidate.friends.append(mutual)
+        mutual.friends.append(candidate)
+        shared_group = Community(name="Shared group", owner=owner, privacy="Public")
+        shared_group.members.append(candidate)
+        shared_group.members.append(owner)
+        open_group = Community(name="Open group", owner=mutual, privacy="Public")
+        page = Page(name="Suggested page", owner=candidate)
+        db.session.add_all([mutual, candidate, blocked, shared_group, open_group, page])
+        db.session.flush()
+        db.session.add(UserBlock(blocker_id=owner_id, blocked_id=blocked.id))
+        db.session.commit()
+
+    page_data = client.get("/discover").get_data(as_text=True)
+    assert "Suggested Member" in page_data
+    assert "1 mutual friend" in page_data
+    assert "1 shared group" in page_data
+    assert "Open group" in page_data
+    assert "Suggested page" in page_data
+    assert "Hidden Member" not in page_data
+
+
+def test_account_theme_is_saved_and_applied(client, app):
+    create_logged_in_user(app, client, "theme_member")
+    assert 'data-theme="light"' in client.get("/feed").get_data(as_text=True)
+    response = client.post("/settings", data={"action": "theme", "theme": "dark"})
+    assert response.status_code == 200
+    with app.app_context():
+        assert db.session.get(ThemePreference, 1).theme == "dark"
+    assert 'data-theme="dark"' in client.get("/feed").get_data(as_text=True)
+    invalid = client.post("/settings", data={"action": "theme", "theme": "ultraviolet"})
+    assert "Choose a valid theme." in invalid.get_data(as_text=True)
+    with app.app_context():
+        assert db.session.get(ThemePreference, 1).theme == "dark"
+
+
+def test_user_reports_are_reviewable_by_admin(client, app):
+    create_logged_in_user(app, client, "reporter_member")
+    with app.app_context():
+        target = User(
+            full_name="Reported Member", username="reported_member",
+            email="reported-member@example.test", is_verified=True,
+        )
+        admin = User(
+            full_name="Admin Member", username="admin_member",
+            email="admin-member@example.test", is_verified=True, is_admin=True,
+        )
+        target.set_password("SecurePass123")
+        admin.set_password("SecurePass123")
+        db.session.add_all([target, admin])
+        db.session.commit()
+        target_id, admin_id = target.id, admin.id
+    response = client.post("/report", data={
+        "target_type": "user", "target_id": str(target_id), "reason": "Spam",
+        "details": "Repeated unwanted messages",
+    })
+    assert response.status_code == 302
+    with app.app_context():
+        report = ContentReport.query.one()
+        report_id = report.id
+        assert report.status == "open"
+
+    client.get("/logout")
+    admin_client = app.test_client()
+    assert admin_client.post("/login", data={
+        "identity": "admin_member", "password": "SecurePass123",
+    }).status_code == 302
+    with admin_client.session_transaction() as session:
+        assert session.get("_user_id") == str(admin_id)
+    dashboard = admin_client.get("/admin/").get_data(as_text=True)
+    assert "Open reports" in dashboard
+    assert "Reported Member" in dashboard
+    assert "Repeated unwanted messages" in dashboard
+    response = admin_client.post(f"/admin/report/{report_id}/resolve")
+    assert response.status_code == 302
+    with app.app_context():
+        assert db.session.get(ContentReport, report_id).status == "resolved"

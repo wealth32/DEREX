@@ -7,5 +7,6 @@ Flask-Limiter==4.1.1
 gunicorn==23.0.0
 email-validator==2.3.0
 python-dotenv==1.1.1
-psycopg[binary]==3.2.9
+psycopg[binary]==3.3.11
 simple-websocket==1.1.0
+pywebpush==2.0.3

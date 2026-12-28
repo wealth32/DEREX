@@ -10,6 +10,8 @@
       <nav class="settings-nav section-tabs" role="tablist" aria-label="Settings">
         <button class="active" type="button" role="tab" aria-selected="true" data-view-target="settings-account">Account</button>
         <button type="button" role="tab" aria-selected="false" data-view-target="settings-privacy">Privacy</button>
+        <button type="button" role="tab" aria-selected="false" data-view-target="settings-appearance">Appearance</button>
+        <button type="button" role="tab" aria-selected="false" data-view-target="settings-notifications">Notifications</button>
       </nav>
       <div class="settings-content">
         <section id="settings-account" class="tab-view">
@@ -44,6 +46,71 @@
               </select>
             </label>
             <button class="button button-primary" type="submit">Save privacy</button>
+          </form>
+          <section class="panel form-panel blocked-users">
+            <h2>Blocked people</h2>
+            {% for user in blocked_users %}
+            <div class="blocked-user-row">
+              <span>{{ user.full_name }} <small>@{{ user.username }}</small></span>
+              <form method="post" action="{{ url_for('main.toggle_user_block', user_id=user.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button class="button button-secondary" type="submit">Unblock</button>
+              </form>
+            </div>
+            {% else %}
+            <p class="muted-copy">People you block will appear here.</p>
+            {% endfor %}
+          </section>
+        </section>
+        <section id="settings-appearance" class="tab-view" hidden>
+          <form class="panel form-panel" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="theme">
+            <h2>Choose your theme</h2>
+            <p class="muted-copy">This preference is saved to your account.</p>
+            <label for="theme-choice">Color theme</label>
+            <select id="theme-choice" name="theme">
+              {% set selected_theme = theme_preference.theme if theme_preference else "light" %}
+              <option value="light" {% if selected_theme == "light" %}selected{% endif %}>Light</option>
+              <option value="dark" {% if selected_theme == "dark" %}selected{% endif %}>Dark</option>
+            </select>
+            <button class="button button-primary" type="submit">Save theme</button>
+          </form>
+        </section>
+        <section id="settings-notifications" class="tab-view" hidden>
+          <form class="panel form-panel notification-settings-form" method="post"
+                data-notification-settings>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="notifications">
+            <h2>Message notifications</h2>
+            <label class="notification-setting">
+              <span><strong>Message notifications</strong><small>Show new-message alerts in Friend Hub.</small></span>
+              <input type="checkbox" name="message_notifications" value="on"
+                     {% if not notification_preferences or notification_preferences.message_notifications %}checked{% endif %}>
+            </label>
+            <label class="notification-setting">
+              <span><strong>Sound</strong><small>Play a brief sound for a new message alert.</small></span>
+              <input type="checkbox" name="sound_enabled" value="on"
+                     {% if not notification_preferences or notification_preferences.sound_enabled %}checked{% endif %}>
+            </label>
+            <label class="notification-setting">
+              <span><strong>Browser push</strong><small>Allow notifications when Friend Hub is not open.</small></span>
+              <input type="checkbox" name="browser_push" value="on"
+                     {% if notification_preferences and notification_preferences.browser_push %}checked{% endif %}>
+            </label>
+            <label class="notification-setting">
+              <span><strong>Message previews</strong><small>Show message text in alerts. Turn this off to keep previews private.</small></span>
+              <input type="checkbox" name="show_previews" value="on"
+                     {% if not notification_preferences or notification_preferences.show_previews %}checked{% endif %}>
+            </label>
+            <div class="push-permission-panel">
+              <p>Browser notifications require permission from your browser. Friend Hub only asks after you choose Enable, and will not prompt again if you decline.</p>
+              <button class="button button-secondary" type="button" data-enable-push>
+                Enable browser notifications
+              </button>
+              <p class="push-permission-status" data-push-status role="status" aria-live="polite"></p>
+            </div>
+            <button class="button button-primary" type="submit">Save notification settings</button>
           </form>
         </section>
       </div>

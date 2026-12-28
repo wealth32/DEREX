@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
+{% block title %}Discover — Friend Hub{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="content-column discover-page">
+    <div class="page-heading"><div><p>FIND YOUR PEOPLE</p><h1>Discover</h1></div></div>
+    <p class="muted-copy">Suggestions use visible connections and public communities. You can connect, follow, or join only when you choose.</p>
+    <section class="discover-section">
+      <div class="section-title"><h2>People</h2><a href="{{ url_for('main.friends') }}">Friends</a></div>
+      <div class="discovery-grid">
+        {% for item in people %}
+        {% set user = item.user %}
+        <article class="discovery-card panel">
+          <a class="discovery-person" href="{{ url_for('main.profile', username=user.username) }}">{{ user_avatar(user, "person-avatar") }}<strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></a>
+          <p>{{ item.reason }}</p>
+          <form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Add friend</button></form>
+        </article>
+        {% else %}
+        <p class="muted-copy">No new people to suggest right now.</p>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="discover-section">
+      <div class="section-title"><h2>Groups</h2><a href="{{ url_for('main.groups') }}">Browse groups</a></div>
+      <div class="discovery-grid">
+        {% for item in groups %}
+        {% set group = item.group %}
+        <article class="discovery-card panel">
+          <span class="community-avatar">{{ group.name[0] }}</span>
+          <strong>{{ group.name }}</strong>
+          <small>{{ group.members.count() }} members · Public</small>
+          <p>{{ item.reason }}</p>
+          <form method="post" action="{{ url_for('main.toggle_group_membership', community_id=group.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Join group</button></form>
+        </article>
+        {% else %}
+        <p class="muted-copy">No public groups to suggest right now.</p>
+        {% endfor %}
+      </div>
+    </section>
+    <section class="discover-section">
+      <div class="section-title"><h2>Pages</h2><a href="{{ url_for('main.pages') }}">Browse pages</a></div>
+      <div class="discovery-grid">
+        {% for item in pages %}
+        {% set page = item.page %}
+        <article class="discovery-card panel">
+          <span class="community-avatar">{{ page.name[0] }}</span>
+          <strong>{{ page.name }}</strong>
+          <small>{{ page.followers.count() }} followers</small>
+          <p>{{ item.reason }}</p>
+          <form method="post" action="{{ url_for('main.toggle_page_follow', page_id=page.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Follow page</button></form>
+        </article>
+        {% else %}
+        <p class="muted-copy">No new pages to suggest right now.</p>
+        {% endfor %}
+      </div>
+    </section>
+  </section>
+</main>
+{% endblock %}

@@ -8,9 +8,12 @@
   <link rel="icon" type="image/jpeg" href="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='css/brand.css') }}">
+  {% if current_user.is_authenticated %}
+  <script src="https://cdn.socket.io/4.7.5/socket.io.min.js" defer></script>
+  {% endif %}
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </head>
-<body>
+<body data-theme="{{ site_theme|default('light') }}">
   {% block body %}{% endblock %}
   {% if current_user.is_authenticated %}
     {% include "components/mobile_nav.html" %}
@@ -24,5 +27,15 @@
     </div>
     {% endif %}
   {% endwith %}
+  {% if current_user.is_authenticated %}
+  <div class="realtime-toast-stack" id="realtime-toast-stack"
+       aria-live="polite" aria-relevant="additions"></div>
+  <script>
+    window.DEREX_NOTIFICATION_SETTINGS = {
+      soundEnabled: {{ notification_sound_enabled|tojson }},
+      csrfToken: {{ csrf_token()|tojson }}
+    };
+  </script>
+  {% endif %}
 </body>
 </html>

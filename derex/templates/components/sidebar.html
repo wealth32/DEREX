@@ -6,9 +6,11 @@
   </a>
   <nav class="side-nav">
     <a href="{{ url_for('main.feed') }}"><span>News Feed</span></a>
-    <a href="{{ url_for('main.notifications') }}"><span>Notifications{% if unread %} ({{ unread }}){% endif %}</span></a>
+    <a href="{{ url_for('main.notifications') }}"><span data-unread-label>Notifications{% if unread %} ({{ unread }}){% endif %}</span></a>
     <a href="{{ url_for('main.messages') }}"><span>Messages</span></a>
     <a href="{{ url_for('main.friends') }}"><span>Friends</span></a>
+    <a href="{{ url_for('main.discover') }}"><span>Discover</span></a>
+    <a href="{{ url_for('main.events') }}"><span>Events</span></a>
     <a href="{{ url_for('main.stories') }}"><span>Stories</span></a>
     <a href="{{ url_for('main.groups') }}"><span>Groups</span></a>
     <a href="{{ url_for('main.pages') }}"><span>Pages</span></a>

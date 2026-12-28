@@ -11,10 +11,28 @@
       {{ user_avatar(profile, "profile-avatar") }}<div class="profile-title"><h1>{{ profile.full_name }}</h1><p>@{{ profile.username }} · {{ profile.friends.count() }} friends</p></div>
       {% if profile.id == current_user.id %}
         <a class="button button-secondary" href="{{ url_for('main.edit_profile') }}">Edit profile</a>
-      {% elif is_friend %}
-        <form method="post" action="{{ url_for('main.start_conversation', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Message</button></form>
       {% else %}
-        <form method="post" action="{{ url_for('main.send_friend_request', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Add friend</button></form>
+        <div class="profile-actions">
+          {% if is_friend %}
+          <form method="post" action="{{ url_for('main.start_conversation', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Message</button></form>
+          {% else %}
+          <form method="post" action="{{ url_for('main.send_friend_request', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Add friend</button></form>
+          {% endif %}
+          <form method="post" action="{{ url_for('main.toggle_user_block', user_id=profile.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button-secondary" type="submit">{{ "Unblock" if blocked else "Block" }}</button>
+          </form>
+          <details class="content-report-menu">
+            <summary>Report</summary>
+            <form method="post" action="{{ url_for('main.report_content') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="target_type" value="user">
+              <input type="hidden" name="target_id" value="{{ profile.id }}">
+              <label>Reason<select name="reason" required><option value="">Choose one</option><option>Spam</option><option>Harassment</option><option>Hate</option><option>Inappropriate</option><option>Other</option></select></label>
+              <button class="button button-secondary" type="submit">Submit report</button>
+            </form>
+          </details>
+        </div>
       {% endif %}
     </header>
     <nav class="profile-tabs"><a class="active" href="#posts">Posts</a><a href="#about">About</a></nav>

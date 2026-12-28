@@ -12,7 +12,7 @@
     <a href="{{ url_for('main.feed') }}" title="Home">Home</a>
     <a href="{{ url_for('main.messages') }}" title="Messages">Messages</a>
     <a href="{{ url_for('main.notifications') }}" title="Notifications" aria-label="Notifications{% if unread %}, {{ unread }} unread{% endif %}" class="notify-link">
-      Notifications{% if unread %}<b>{{ unread if unread < 100 else '99+' }}</b>{% endif %}
+      Notifications<b data-unread-badge{% if not unread %} hidden{% endif %}>{{ unread if unread < 100 else '99+' if unread else '' }}</b>
     </a>
     <a href="{{ url_for('main.profile') }}" class="avatar-link" title="Profile">{{ user_avatar(current_user, "avatar-face") }}</a>
   </nav>

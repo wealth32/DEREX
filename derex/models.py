@@ -140,6 +140,26 @@ class Notification(db.Model):
     actor = db.relationship("User", foreign_keys=[actor_id])
 
 
+class NotificationPreference(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    message_notifications = db.Column(db.Boolean, nullable=False, default=True)
+    sound_enabled = db.Column(db.Boolean, nullable=False, default=True)
+    browser_push = db.Column(db.Boolean, nullable=False, default=False)
+    show_previews = db.Column(db.Boolean, nullable=False, default=True)
+    user = db.relationship("User")
+
+
+class PushSubscription(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, index=True)
+    endpoint = db.Column(db.Text, nullable=False)
+    endpoint_hash = db.Column(db.String(64), nullable=False, unique=True)
+    p256dh = db.Column(db.String(255), nullable=False)
+    auth = db.Column(db.String(255), nullable=False)
+    created_at = db.Column(db.DateTime, nullable=False, default=datetime.utcnow)
+    user = db.relationship("User")
+
+
 class Conversation(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), default="")
@@ -166,6 +186,36 @@ class Message(db.Model):
     is_read = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     sender = db.relationship("User")
+    delivery_receipts = db.relationship(
+        "MessageReceipt", back_populates="message", cascade="all, delete-orphan"
+    )
+    notification_links = db.relationship(
+        "MessageNotification", back_populates="message", cascade="all, delete-orphan"
+    )
+
+
+class MessageReceipt(db.Model):
+    message_id = db.Column(
+        db.Integer, db.ForeignKey("message.id"), primary_key=True
+    )
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    delivered_at = db.Column(db.DateTime)
+    read_at = db.Column(db.DateTime)
+    message = db.relationship("Message", back_populates="delivery_receipts")
+    user = db.relationship("User")
+
+
+class MessageNotification(db.Model):
+    message_id = db.Column(
+        db.Integer, db.ForeignKey("message.id"), primary_key=True
+    )
+    recipient_id = db.Column(
+        db.Integer, db.ForeignKey("user.id"), primary_key=True
+    )
+    notification_id = db.Column(
+        db.Integer, db.ForeignKey("notification.id"), nullable=False, unique=True
+    )
+    message = db.relationship("Message", back_populates="notification_links")
 
 
 class Story(db.Model):
@@ -179,6 +229,10 @@ class Story(db.Model):
     author = db.relationship("User")
     media_blob = db.relationship("StoryMedia", back_populates="story", uselist=False,
                                  cascade="all, delete-orphan")
+    audience_setting = db.relationship(
+        "StoryAudience", back_populates="story", uselist=False, cascade="all, delete-orphan"
+    )
+    views = db.relationship("StoryView", back_populates="story", cascade="all, delete-orphan")
 
 
 class StoryMedia(db.Model):
@@ -223,3 +277,80 @@ class Listing(db.Model):
     image = db.Column(db.String(255), default="")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     seller = db.relationship("User")
+
+
+class UserBlock(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    blocker_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    blocked_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    blocker = db.relationship("User", foreign_keys=[blocker_id])
+    blocked = db.relationship("User", foreign_keys=[blocked_id])
+    __table_args__ = (
+        db.UniqueConstraint("blocker_id", "blocked_id", name="unique_user_block"),
+        db.CheckConstraint("blocker_id != blocked_id", name="block_not_self"),
+    )
+
+
+class ContentReport(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    target_type = db.Column(db.String(20), nullable=False)
+    target_id = db.Column(db.Integer, nullable=False)
+    reason = db.Column(db.String(40), nullable=False)
+    details = db.Column(db.String(500), default="")
+    status = db.Column(db.String(20), nullable=False, default="open")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    reporter = db.relationship("User")
+    __table_args__ = (
+        db.UniqueConstraint(
+            "reporter_id", "target_type", "target_id", name="unique_content_report"
+        ),
+    )
+
+
+class ThemePreference(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    theme = db.Column(db.String(10), nullable=False, default="light")
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    user = db.relationship("User")
+
+
+class StoryAudience(db.Model):
+    story_id = db.Column(db.Integer, db.ForeignKey("story.id"), primary_key=True)
+    audience = db.Column(db.String(20), nullable=False, default="Public")
+    story = db.relationship("Story", back_populates="audience_setting")
+
+
+class StoryView(db.Model):
+    story_id = db.Column(db.Integer, db.ForeignKey("story.id"), primary_key=True)
+    viewer_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    viewed_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    story = db.relationship("Story", back_populates="views")
+    viewer = db.relationship("User")
+
+
+class Event(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    creator_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False)
+    group_id = db.Column(db.Integer, db.ForeignKey("community.id"))
+    title = db.Column(db.String(160), nullable=False)
+    description = db.Column(db.String(1000), default="")
+    starts_at = db.Column(db.DateTime, nullable=False)
+    location = db.Column(db.String(200), default="")
+    online_url = db.Column(db.String(500), default="")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    creator = db.relationship("User")
+    group = db.relationship("Community")
+    invitations = db.relationship(
+        "EventInvite", back_populates="event", cascade="all, delete-orphan"
+    )
+
+
+class EventInvite(db.Model):
+    event_id = db.Column(db.Integer, db.ForeignKey("event.id"), primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    status = db.Column(db.String(20), nullable=False, default="invited")
+    invited_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    event = db.relationship("Event", back_populates="invitations")
+    user = db.relationship("User")

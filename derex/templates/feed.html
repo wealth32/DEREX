@@ -12,7 +12,7 @@
         <strong>Your story</strong><span>Share a moment</span>
       </a>
       {% for story in story_users[:6] %}
-      <a class="story-card" href="{{ url_for('main.stories') }}#story-{{ story.id }}">
+      <a class="story-card" href="{{ url_for('main.stories') }}#story-group-{{ story.author.id }}">
         {% if story.media and story.media_type == "image" %}
         <img class="story-preview-media" src="{{ url_for('main.story_media', story_id=story.id) }}" alt="">
         {% else %}
@@ -47,7 +47,23 @@
       <header class="post-header">
         <a href="{{ url_for('main.profile', username=post.author.username) }}" class="post-author-avatar">{{ user_avatar(post.author) }}</a>
         <div class="post-meta"><a href="{{ url_for('main.profile', username=post.author.username) }}"><strong>{{ post.author.full_name }}</strong></a><small>{{ post.created_at.strftime('%b') }} {{ post.created_at.day }} at {{ post.created_at.strftime('%I:%M %p') }} · {{ post.audience }}</small></div>
-        {% if post.author_id == current_user.id %}<form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">Delete post</button></form>{% else %}<button type="button" class="icon-button copy-post-link" data-share-url="{{ request.host_url }}#post-{{ post.id }}">Copy post link</button>{% endif %}
+        {% if post.author_id == current_user.id %}
+        <form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">Delete post</button></form>
+        {% else %}
+        <div class="post-header-actions">
+          <button type="button" class="icon-button copy-post-link" data-share-url="{{ request.host_url }}#post-{{ post.id }}">Copy post link</button>
+          <details class="content-report-menu">
+            <summary>More</summary>
+            <form method="post" action="{{ url_for('main.report_content') }}">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <input type="hidden" name="target_type" value="post">
+              <input type="hidden" name="target_id" value="{{ post.id }}">
+              <label>Reason<select name="reason" required><option value="">Choose one</option><option>Spam</option><option>Harassment</option><option>Hate</option><option>Inappropriate</option><option>Other</option></select></label>
+              <button class="button button-secondary" type="submit">Report post</button>
+            </form>
+          </details>
+        </div>
+        {% endif %}
       </header>
       {% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}
       {% if post.media %}

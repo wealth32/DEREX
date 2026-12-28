@@ -105,7 +105,13 @@
           <small class="chat-message-meta">
             <time datetime="{{ message.created_at.isoformat() }}">{{ message.created_at.strftime('%I:%M %p') }}</time>
             {% if message.sender_id == current_user.id and conversation.members|length > 1 %}
-            <span class="message-receipt" data-message-receipt>{{ "Read" if message.is_read else "Sent" }}</span>
+            {% set delivery = namespace(complete=false) %}
+            {% for receipt in message.delivery_receipts %}
+              {% if receipt.user_id != current_user.id and receipt.delivered_at %}{% set delivery.complete = true %}{% endif %}
+            {% endfor %}
+            <span class="message-receipt{% if message.is_read %} is-read{% endif %}" data-message-receipt>
+              {{ "Read" if message.is_read else "Delivered" if delivery.complete else "Sent" }}
+            </span>
             {% endif %}
           </small>
         </div>
@@ -135,7 +141,6 @@
     {% endif %}
   </section>
 </main>
-<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
 <script>window.DEREX_CONVERSATION={{ conversation.id if conversation else 'null' }};</script>
 <script>window.DEREX_USER_ID={{ current_user.id }};</script>
 <script>window.DEREX_IS_SELF_CHAT={{ "true" if conversation and conversation.members|length == 1 else "false" }};</script>

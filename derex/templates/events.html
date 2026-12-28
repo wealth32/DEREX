@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Events — Friend Hub{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="content-column events-page">
+    <div class="page-heading">
+      <div><p>MAKE PLANS TOGETHER</p><h1>Events</h1></div>
+      <button class="button button-primary" type="button" data-open-event-form>Create event</button>
+    </div>
+    <p class="muted-copy">Invite friends or a group, keep track of RSVPs, and add events to your calendar.</p>
+    <div class="event-list">
+      {% for event in events %}
+      {% set status = invitations.get(event.id, "invited") %}
+      <article class="event-card panel">
+        <div class="event-date">
+          <strong>{{ event.starts_at.strftime('%d') }}</strong>
+          <span>{{ event.starts_at.strftime('%b') }}</span>
+        </div>
+        <div class="event-body">
+          <div class="event-heading">
+            <div>
+              <p class="event-kicker">{% if event.group %}{{ event.group.name }} · {% endif %}HOSTED BY {{ event.creator.full_name|upper }}</p>
+              <h2>{{ event.title }}</h2>
+            </div>
+            <a class="button button-secondary" href="{{ url_for('main.event_calendar', event_id=event.id) }}">Add to calendar</a>
+          </div>
+          <time class="event-time" data-event-utc="{{ event.starts_at.isoformat() }}Z">{{ event.starts_at.strftime('%b %d, %Y at %I:%M %p') }} UTC</time>
+          {% if event.description %}<p>{{ event.description }}</p>{% endif %}
+          {% if event.location %}<p class="event-detail"><strong>Place:</strong> {{ event.location }}</p>{% endif %}
+          {% if event.online_url %}<p class="event-detail"><strong>Online:</strong> <a href="{{ event.online_url }}" target="_blank" rel="noopener noreferrer">Open meeting link</a></p>{% endif %}
+          <div class="event-footer">
+            <small>{{ event.invitations|selectattr("status", "equalto", "going")|list|length }} going · {{ event.invitations|selectattr("status", "equalto", "interested")|list|length }} interested</small>
+            <form method="post" action="{{ url_for('main.rsvp_event', event_id=event.id) }}" class="event-rsvp">
+              <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+              <label class="visually-hidden" for="rsvp-{{ event.id }}">Your response</label>
+              <select id="rsvp-{{ event.id }}" name="status">
+                <option value="going" {% if status == "going" %}selected{% endif %}>Going</option>
+                <option value="interested" {% if status == "interested" %}selected{% endif %}>Interested</option>
+                <option value="not_going" {% if status == "not_going" %}selected{% endif %}>Can't go</option>
+              </select>
+              <button class="button button-secondary" type="submit">Save RSVP</button>
+            </form>
+          </div>
+        </div>
+      </article>
+      {% else %}
+      <section class="panel empty-state"><h2>No upcoming events yet</h2><p>Create a plan and invite your friends or a group.</p><button class="button button-primary" type="button" data-open-event-form>Create an event</button></section>
+      {% endfor %}
+    </div>
+  </section>
+</main>
+<dialog id="event-form" class="modal event-form-dialog">
+  <form method="post" action="{{ url_for('main.create_event') }}" data-event-form>
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <input type="hidden" name="starts_at_utc">
+    <div class="modal-head"><h2>Create an event</h2><button type="button" data-close-event-form>Close</button></div>
+    <label>Event name<input name="title" maxlength="160" required placeholder="A short, clear name"></label>
+    <label>Date and time<input name="starts_at_local" type="datetime-local" required></label>
+    <label>Place<input name="location" maxlength="200" placeholder="Address or venue"></label>
+    <label>Online meeting link<input name="online_url" type="url" maxlength="500" placeholder="https://…"></label>
+    <label>About this event<textarea name="description" maxlength="1000" placeholder="Share the details"></textarea></label>
+    {% if groups %}
+    <label>Group invitation (optional)<select name="group_id"><option value="">No group</option>{% for group in groups %}<option value="{{ group.id }}">{{ group.name }}</option>{% endfor %}</select></label>
+    {% endif %}
+    {% if friends %}
+    <label>Invite friends<select name="invite_user_ids" multiple size="4">{% for friend in friends %}<option value="{{ friend.id }}">{{ friend.full_name }}</option>{% endfor %}</select><small>Hold Ctrl or Command to select more than one.</small></label>
+    {% endif %}
+    <p class="media-guidance">The calendar file includes a one-hour reminder in calendar apps that support reminders.</p>
+    <button class="button button-primary full" type="submit">Create event</button>
+  </form>
+</dialog>
+{% endblock %}
