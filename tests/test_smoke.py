@@ -4,7 +4,9 @@ import pytest
 
 from derex import create_app
 from derex.extensions import db, socketio
-from derex.models import Community, Conversation, Message, Page, Post, User, UserPreference
+from derex.models import (
+    Community, Conversation, Message, Page, Post, ProfilePhoto, User, UserPreference,
+)
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
 
@@ -95,9 +97,8 @@ def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client
     assert "✎" not in messages
 
 
-def test_profile_photo_upload_updates_the_profile_and_avatar_components(app, client, tmp_path):
+def test_profile_photo_upload_updates_the_profile_and_avatar_components(app, client):
     create_logged_in_user(app, client, "avatar_member")
-    app.config["UPLOAD_FOLDER"] = str(tmp_path)
 
     response = client.post(
         "/profile/edit",
@@ -106,21 +107,58 @@ def test_profile_photo_upload_updates_the_profile_and_avatar_components(app, cli
             "bio": "Hello there",
             "location": "London",
             "website": "",
-            "avatar": (io.BytesIO(b"test image bytes"), "profile.png"),
+            "avatar": (io.BytesIO(b"\x89PNG\r\n\x1a\ntest image bytes"), "profile.png"),
         },
         content_type="multipart/form-data",
     )
     assert response.status_code == 302
 
     with app.app_context():
-        avatar_name = User.query.filter_by(username="avatar_member").one().avatar
-    assert avatar_name
-    assert client.get(f"/uploads/{avatar_name}").data == b"test image bytes"
+        user = User.query.filter_by(username="avatar_member").one()
+        assert user.avatar
+        photo = db.session.get(ProfilePhoto, user.id)
+        assert photo.content_type == "image/png"
+        assert photo.data == b"\x89PNG\r\n\x1a\ntest image bytes"
+        user_id = user.id
+    image = client.get(f"/profile-photo/{user_id}")
+    assert image.status_code == 200
+    assert image.data == b"\x89PNG\r\n\x1a\ntest image bytes"
     profile = client.get("/profile").get_data(as_text=True)
     feed = client.get("/feed").get_data(as_text=True)
-    assert f"/uploads/{avatar_name}" in profile
-    assert f"/uploads/{avatar_name}" in feed
+    assert f"/profile-photo/{user_id}" in profile
+    assert f"/profile-photo/{user_id}" in feed
     assert "Choose photo" in client.get("/profile/edit").get_data(as_text=True)
+
+
+def test_invalid_profile_photo_is_rejected(client, app):
+    create_logged_in_user(app, client, "invalid_avatar")
+    response = client.post(
+        "/profile/edit",
+        data={
+            "full_name": "Invalid Avatar",
+            "avatar": (io.BytesIO(b"not an image"), "avatar.png"),
+        },
+        content_type="multipart/form-data",
+        follow_redirects=True,
+    )
+    assert "selected file is not a valid image" in response.get_data(as_text=True).lower()
+    with app.app_context():
+        user = User.query.filter_by(username="invalid_avatar").one()
+        assert not user.avatar
+        assert ProfilePhoto.query.count() == 0
+
+
+def test_missing_legacy_profile_photo_uses_an_initial_placeholder(client, app):
+    create_logged_in_user(app, client, "legacy_avatar")
+    with app.app_context():
+        user = User.query.filter_by(username="legacy_avatar").one()
+        user.avatar = "missing-from-render.png"
+        user_id = user.id
+        db.session.commit()
+    response = client.get(f"/profile-photo/{user_id}")
+    assert response.status_code == 200
+    assert response.mimetype == "image/svg+xml"
+    assert b">L</text>" in response.data
 
 
 def test_mobile_navigation_is_available_on_authenticated_pages(app, client):

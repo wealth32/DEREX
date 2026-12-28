@@ -1,15 +1,25 @@
+from io import BytesIO
 import os
 from uuid import uuid4
+from xml.sax.saxutils import escape
 from werkzeug.utils import secure_filename
-from flask import Blueprint, abort, render_template, request, redirect, url_for, flash, jsonify, send_from_directory
+from flask import (Blueprint, abort, render_template, request, redirect, url_for, flash,
+                   jsonify, send_file, send_from_directory)
 from flask_login import login_required, current_user
 from ..extensions import db
 from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
                       Conversation, Message, Story, Community, Page, Listing,
-                      UserPreference)
+                      UserPreference, ProfilePhoto)
 
 main_bp = Blueprint("main", __name__)
 ALLOWED = {"png", "jpg", "jpeg", "gif", "mp4", "mov", "webm", "pdf"}
+AVATAR_TYPES = {
+    "png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    "jpg": ("image/jpeg", b"\xff\xd8\xff"),
+    "jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+    "gif": ("image/gif", (b"GIF87a", b"GIF89a")),
+}
+MAX_AVATAR_BYTES = 2 * 1024 * 1024
 
 
 def save_upload(file):
@@ -31,6 +41,29 @@ def record_app(setup_state):
 @main_bp.route("/uploads/<path:filename>")
 def uploaded_file(filename):
     return send_from_directory(main_bp.app.config["UPLOAD_FOLDER"], filename)
+
+
+@main_bp.route("/profile-photo/<int:user_id>")
+def profile_photo(user_id):
+    user = db.session.get(User, user_id)
+    if user is None:
+        abort(404)
+    photo = db.session.get(ProfilePhoto, user_id)
+    if photo:
+        return send_file(BytesIO(photo.data), mimetype=photo.content_type, max_age=3600)
+    if user.avatar:
+        filename = secure_filename(user.avatar)
+        upload_path = os.path.join(main_bp.app.config["UPLOAD_FOLDER"], filename)
+        if filename == user.avatar and os.path.isfile(upload_path):
+            return send_from_directory(main_bp.app.config["UPLOAD_FOLDER"], filename)
+    initial = escape(user.full_name[:1])
+    placeholder = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">'
+        '<rect width="100" height="100" fill="#25282e"/>'
+        '<text x="50" y="58" fill="#fff" font-family="Arial,sans-serif" '
+        'font-size="48" text-anchor="middle">{}</text></svg>'
+    ).format(initial)
+    return send_file(BytesIO(placeholder.encode("utf-8")), mimetype="image/svg+xml", max_age=3600)
 
 
 @main_bp.route("/feed")
@@ -131,14 +164,40 @@ def profile(username=None):
 @login_required
 def edit_profile():
     if request.method == "POST":
+        avatar_file = request.files.get("avatar")
+        if avatar_file and avatar_file.filename:
+            extension = avatar_file.filename.rsplit(".", 1)[-1].lower()
+            avatar_type = AVATAR_TYPES.get(extension)
+            if not avatar_type:
+                flash("Choose a PNG, JPEG, or GIF profile photo.", "error")
+                return redirect(url_for("main.edit_profile"))
+            photo_data = avatar_file.stream.read(MAX_AVATAR_BYTES + 1)
+            valid_signature = (
+                any(photo_data.startswith(signature) for signature in avatar_type[1])
+                if isinstance(avatar_type[1], tuple)
+                else photo_data.startswith(avatar_type[1])
+            )
+            if len(photo_data) > MAX_AVATAR_BYTES:
+                flash("Profile photos must be 2 MB or smaller.", "error")
+                return redirect(url_for("main.edit_profile"))
+            if not valid_signature:
+                flash("The selected file is not a valid image.", "error")
+                return redirect(url_for("main.edit_profile"))
+            photo = db.session.get(ProfilePhoto, current_user.id)
+            if photo is None:
+                photo = ProfilePhoto(user_id=current_user.id, data=photo_data,
+                                     content_type=avatar_type[0])
+                db.session.add(photo)
+            else:
+                photo.data = photo_data
+                photo.content_type = avatar_type[0]
+            current_user.avatar = f"{uuid4().hex}.{extension}"
+
         current_user.full_name = request.form.get("full_name", current_user.full_name).strip()
         current_user.bio = request.form.get("bio", "")
         current_user.location = request.form.get("location", "")
         current_user.website = request.form.get("website", "")
-        avatar = save_upload(request.files.get("avatar"))
         cover = save_upload(request.files.get("cover"))
-        if avatar:
-            current_user.avatar = avatar
         if cover:
             current_user.cover = cover
         db.session.commit()

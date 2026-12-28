@@ -62,6 +62,12 @@ class UserPreference(db.Model):
     user = db.relationship("User", backref=db.backref("preferences", uselist=False))
 
 
+class ProfilePhoto(db.Model):
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), primary_key=True)
+    content_type = db.Column(db.String(40), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+
+
 @login_manager.user_loader
 def load_user(user_id):
     return db.session.get(User, int(user_id))

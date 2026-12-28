@@ -66,7 +66,7 @@ def on_message(data):
         "sender": current_user.full_name,
         "sender_id": current_user.id,
         "avatar_url": (
-            url_for("main.uploaded_file", filename=current_user.avatar)
+            url_for("main.profile_photo", user_id=current_user.id, v=current_user.avatar)
             if current_user.avatar else ""
         ),
         "created_at": message.created_at.isoformat(),
