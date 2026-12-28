@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Messages — DEREX{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="messages-shell">
+  {% include "components/sidebar.html" %}
+  <aside class="conversation-list">
+    <div class="messages-heading">
+      <h1>Messages</h1>
+      <form method="post" action="{{ url_for('main.start_self_conversation') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" title="Open saved messages" aria-label="Open saved messages">＋</button>
+      </form>
+    </div>
+    <form class="conversation-search" action="{{ url_for('main.messages') }}">
+      <input name="q" placeholder="Search conversations" aria-label="Search conversations" value="{{ q }}">
+    </form>
+    <form class="self-conversation-form" method="post" action="{{ url_for('main.start_self_conversation') }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button type="submit" class="conversation-row self-conversation">
+        <span class="side-avatar">{{ current_user.full_name[0] }}</span>
+        <span><strong>Saved messages</strong><small>Notes and files to yourself</small></span>
+      </button>
+    </form>
+    {% for item in conversations %}
+    <a class="conversation-row {% if conversation and conversation.id == item.id %}active{% endif %}"
+       href="{{ url_for('main.messages', conversation_id=item.id) }}">
+      <span class="side-avatar">
+        {% if item.is_group or item.members|length == 1 %}{{ current_user.full_name[0] }}{% else %}
+          {% for member in item.members if member.id != current_user.id %}{{ member.full_name[0] }}{% endfor %}
+        {% endif %}
+      </span>
+      <span class="conversation-copy">
+        <strong>{{ conversation_labels[item.id] }}</strong>
+        <small>{% if latest_messages[item.id] %}{{ latest_messages[item.id].content }}{% else %}Start a conversation{% endif %}</small>
+      </span>
+    </a>
+    {% else %}
+    <p class="muted-copy">Your conversations will appear here.</p>
+    {% endfor %}
+    <div class="start-conversation">
+      <h3>Start a conversation</h3>
+      {% for user in users[:6] %}
+      <form method="post" action="{{ url_for('main.start_conversation', user_id=user.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">
+          <span class="side-avatar">{{ user.full_name[0] }}</span>
+          <span><strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></span>
+        </button>
+      </form>
+      {% else %}
+      <p class="muted-copy">Verified members will appear here.</p>
+      {% endfor %}
+    </div>
+  </aside>
+  <section class="chat-panel">
+    {% if conversation %}
+    <header class="chat-header">
+      <div>
+        <span class="status-dot"></span>
+        <strong>{{ conversation_labels[conversation.id] }}</strong>
+        {% if conversation.members|length == 1 %}<small class="chat-subtitle">Only you can see these messages</small>{% endif %}
+      </div>
+      <button type="button" aria-label="More conversation actions">•••</button>
+    </header>
+    <div class="chat-messages" id="chat-messages" aria-live="polite">
+      {% for message in chat_messages %}
+      <div class="chat-message {% if message.sender_id == current_user.id %}own{% endif %}">
+        <span class="comment-avatar">{{ message.sender.full_name[0] }}</span>
+        <div>
+          <strong>{{ message.sender.full_name }}</strong>
+          <p>{{ message.content }}</p>
+          <small>{{ message.created_at.strftime('%I:%M %p') }}</small>
+        </div>
+      </div>
+      {% else %}
+      <div class="chat-empty saved-messages-empty">
+        <span>✎</span>
+        <h2>{% if conversation.members|length == 1 %}A space for yourself{% else %}Start the conversation{% endif %}</h2>
+        <p>{% if conversation.members|length == 1 %}Save a note, link, or thought here. It stays private to you.{% else %}Send the first message.{% endif %}</p>
+      </div>
+      {% endfor %}
+    </div>
+    <form class="chat-composer" method="post"
+          action="{{ url_for('main.send_message', conversation_id=conversation.id) }}">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <input name="content" placeholder="Write a message…" autocomplete="off" required aria-label="Message">
+      <button type="submit">Send</button>
+    </form>
+    {% else %}
+    <div class="chat-empty">
+      <span>◫</span>
+      <h2>Your conversations, all in one place</h2>
+      <p>Choose a person, or open Saved messages to write to yourself.</p>
+    </div>
+    {% endif %}
+  </section>
+</main>
+<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"></script>
+<script>window.DEREX_CONVERSATION={{ conversation.id if conversation else 'null' }};</script>
+{% endblock %}

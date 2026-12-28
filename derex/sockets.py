@@ -1,0 +1,55 @@
+from flask_login import current_user
+from flask_socketio import emit, join_room
+from .extensions import socketio, db
+from .models import Conversation, Message
+
+
+def authorized_conversation(conversation_id):
+    if not current_user.is_authenticated:
+        return None
+    try:
+        conversation_id = int(conversation_id)
+    except (TypeError, ValueError):
+        return None
+    conversation = db.session.get(Conversation, conversation_id)
+    if conversation is None or current_user not in conversation.members:
+        return None
+    return conversation
+
+
+@socketio.on("join")
+def on_join(data):
+    if not isinstance(data, dict):
+        return
+    conversation = authorized_conversation(data.get("conversation_id"))
+    if conversation:
+        join_room(str(conversation.id))
+
+
+@socketio.on("typing")
+def on_typing(data):
+    if not isinstance(data, dict):
+        return
+    conversation = authorized_conversation(data.get("conversation_id"))
+    if conversation:
+        emit("typing", {"username": current_user.username,
+                        "conversation_id": conversation.id},
+             room=str(conversation.id), include_self=False)
+
+
+@socketio.on("message")
+def on_message(data):
+    if not isinstance(data, dict):
+        return
+    conversation = authorized_conversation(data.get("conversation_id"))
+    content = data.get("content")
+    if conversation and isinstance(content, str) and content.strip():
+        content = content.strip()
+        message = Message(conversation_id=conversation.id, sender_id=current_user.id, content=content)
+        db.session.add(message)
+        db.session.commit()
+        emit("message", {"id": message.id, "content": content,
+                         "sender": current_user.full_name,
+                         "sender_id": current_user.id,
+                         "created_at": message.created_at.isoformat()},
+             room=str(conversation.id))

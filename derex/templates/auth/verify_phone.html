@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Verify your phone — DEREX{% endblock %}
+{% block body %}
+<main class="auth-page simple-auth">
+  <section class="auth-panel">
+    <div class="auth-form verification-form">
+      <a class="brand" href="{{ url_for('auth.landing') }}"><span class="brand-mark">D</span><span>DEREX</span></a>
+      <div class="auth-heading">
+        <p>ONE QUICK CHECK</p>
+        <h2>Verify your phone</h2>
+        <span>
+          {% if session.get('pending_phone_verification_dev_code') %}
+            Development mode: use code <strong>{{ session.pending_phone_verification_dev_code }}</strong>.
+          {% else %}
+            We sent a six-digit text message to <strong>{{ phone }}</strong>.
+          {% endif %}
+          It expires in 10 minutes.
+        </span>
+      </div>
+      <form method="post" action="{{ url_for('auth.verify_phone') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <label>Verification code<input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required autofocus></label>
+        <button class="button button-primary full" type="submit">Verify phone number</button>
+      </form>
+      <form method="post" action="{{ url_for('auth.resend_phone_verification') }}" class="resend-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <span>Didn't get a text?</span><button type="submit">Send a new code</button>
+      </form>
+    </div>
+  </section>
+</main>
+{% endblock %}

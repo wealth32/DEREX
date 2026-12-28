@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}News Feed — DEREX{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="feed-column">
+    <div class="stories-row">
+      <a class="story-card add-story" href="{{ url_for('main.stories') }}"><span>+</span><strong>Create story</strong></a>
+      {% for user in users[:4] %}
+      <a class="story-card" href="{{ url_for('main.profile', username=user.username) }}"><div class="story-gradient"></div><span class="story-avatar">{{ user.full_name[0] }}</span><strong>{{ user.full_name.split()[0] }}</strong></a>
+      {% endfor %}
+    </div>
+    <form class="composer panel" method="post" action="{{ url_for('main.create_post') }}" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="composer-top"><span class="side-avatar">{{ current_user.full_name[0] }}</span><input name="content" placeholder="What would you like to share, {{ current_user.full_name.split()[0] }}?" autocomplete="off"></div>
+      <div class="composer-tools">
+        <label class="tool">⌾ <span>Photo / video</span><input type="file" name="media" accept="image/*,video/*" hidden></label>
+        <label class="tool">☺ <span>Feeling</span><input name="feeling" placeholder="Feeling" hidden></label>
+        <label class="tool">⌖ <span>Location</span><input name="location" placeholder="Location" hidden></label>
+        <select name="audience" class="audience"><option>Public</option><option>Friends</option><option>Only me</option></select>
+        <button class="post-button" type="submit">Post</button>
+      </div>
+    </form>
+    {% for post in posts %}
+    <article class="post panel" id="post-{{ post.id }}">
+      <header class="post-header">
+        <a href="{{ url_for('main.profile', username=post.author.username) }}" class="side-avatar">{{ post.author.full_name[0] }}</a>
+        <div class="post-meta"><a href="{{ url_for('main.profile', username=post.author.username) }}"><strong>{{ post.author.full_name }}</strong></a><small>{{ post.created_at.strftime('%b %-d at %-I:%M %p') }} · {{ post.audience }}</small></div>
+        {% if post.author_id == current_user.id %}<form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">•••</button></form>{% else %}<button class="icon-button">•••</button>{% endif %}
+      </header>
+      {% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}
+      {% if post.media %}
+        {% if post.media_type == "video" %}<video class="post-media" src="/uploads/{{ post.media }}" controls></video>{% else %}<img class="post-media" src="/uploads/{{ post.media }}" alt="Post media">{% endif %}
+      {% endif %}
+      <div class="post-counts"><span>♡ {{ post.reactions.count() }} reactions</span><span>{{ post.comments.count() }} comments</span></div>
+      <div class="post-actions">
+        <form method="post" action="{{ url_for('main.react', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="Like"><button>♡ <span>Like</span></button></form>
+        <button onclick="document.getElementById('comment-{{ post.id }}').focus()">◌ <span>Comment</span></button>
+        <button>↗ <span>Share</span></button>
+      </div>
+      <div class="comments">
+        {% for comment in post.comments.limit(3) %}
+        <div class="comment"><span class="comment-avatar">{{ comment.user.full_name[0] }}</span><div><strong>{{ comment.user.full_name }}</strong><p>{{ comment.content }}</p></div></div>
+        {% endfor %}
+        <form class="comment-form" method="post" action="{{ url_for('main.comment', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><span class="comment-avatar">{{ current_user.full_name[0] }}</span><input id="comment-{{ post.id }}" name="content" placeholder="Write a comment…" required></form>
+      </div>
+    </article>
+    {% else %}
+    <section class="panel empty-state"><h2>The feed is yours to begin</h2><p>Share an update or welcome the community with a photo.</p></section>
+    {% endfor %}
+  </section>
+  <aside class="right-sidebar">
+    <section><div class="section-title"><h3>People you may know</h3></div>
+      {% for user in users[:4] %}<div class="suggestion"><span class="side-avatar">{{ user.full_name[0] }}</span><div><strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></div><form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Connect</button></form></div>{% else %}<p class="muted-copy">Verified members will appear here as they join.</p>{% endfor %}
+    </section>
+  </aside>
+</main>
+{% endblock %}

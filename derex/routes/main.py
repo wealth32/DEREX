@@ -1,0 +1,421 @@
+import os
+from uuid import uuid4
+from werkzeug.utils import secure_filename
+from flask import Blueprint, abort, render_template, request, redirect, url_for, flash, jsonify, send_from_directory
+from flask_login import login_required, current_user
+from ..extensions import db
+from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
+                      Conversation, Message, Story, Community, Page, Listing)
+
+main_bp = Blueprint("main", __name__)
+ALLOWED = {"png", "jpg", "jpeg", "gif", "mp4", "mov", "webm", "pdf"}
+
+
+def save_upload(file):
+    if not file or not file.filename:
+        return ""
+    ext = file.filename.rsplit(".", 1)[-1].lower()
+    if ext not in ALLOWED:
+        return ""
+    name = f"{uuid4().hex}_{secure_filename(file.filename)}"
+    file.save(os.path.join(main_bp.app.config["UPLOAD_FOLDER"], name))
+    return name
+
+
+@main_bp.record
+def record_app(setup_state):
+    main_bp.app = setup_state.app
+
+
+@main_bp.route("/uploads/<path:filename>")
+def uploaded_file(filename):
+    return send_from_directory(main_bp.app.config["UPLOAD_FOLDER"], filename)
+
+
+@main_bp.route("/feed")
+@login_required
+def feed():
+    posts = Post.query.order_by(Post.created_at.desc()).all()
+    users = User.query.filter(
+        User.id != current_user.id,
+        User.is_verified.is_(True),
+        User.is_suspended.is_(False),
+    ).limit(6).all()
+    notifications = Notification.query.filter_by(recipient_id=current_user.id).order_by(
+        Notification.created_at.desc()).limit(8).all()
+    unread = sum(not notification.is_read for notification in notifications)
+    return render_template("feed.html", posts=posts, users=users,
+                           notifications=notifications, unread=unread)
+
+
+@main_bp.route("/post", methods=["POST"])
+@login_required
+def create_post():
+    content = (request.form.get("content") or "").strip()
+    file = request.files.get("media")
+    media = save_upload(file)
+    ext = media.rsplit(".", 1)[-1].lower() if media else ""
+    if not content and not media:
+        flash("Write something or add media.", "error")
+        return redirect(url_for("main.feed"))
+    post = Post(author_id=current_user.id, content=content, media=media,
+                media_type="video" if ext in {"mp4", "mov", "webm"} else "image",
+                feeling=request.form.get("feeling", ""),
+                location=request.form.get("location", ""),
+                audience=request.form.get("audience", "Public"),
+                background=request.form.get("background", ""))
+    db.session.add(post)
+    db.session.commit()
+    return redirect(url_for("main.feed"))
+
+
+@main_bp.route("/post/<int:post_id>/delete", methods=["POST"])
+@login_required
+def delete_post(post_id):
+    post = db.session.get(Post, post_id)
+    if post and (post.author_id == current_user.id or current_user.is_admin):
+        db.session.delete(post)
+        db.session.commit()
+    return redirect(url_for("main.feed"))
+
+
+@main_bp.route("/post/<int:post_id>/react", methods=["POST"])
+@login_required
+def react(post_id):
+    kind = request.form.get("kind", "Like")
+    existing = Reaction.query.filter_by(post_id=post_id, user_id=current_user.id).first()
+    if existing:
+        if existing.kind == kind:
+            db.session.delete(existing)
+        else:
+            existing.kind = kind
+    else:
+        db.session.add(Reaction(post_id=post_id, user_id=current_user.id, kind=kind))
+        post = db.session.get(Post, post_id)
+        if post and post.author_id != current_user.id:
+            db.session.add(Notification(recipient_id=post.author_id, actor_id=current_user.id,
+                                        kind="reaction", text=f"{current_user.full_name} reacted to your post"))
+    db.session.commit()
+    if request.accept_mimetypes.best == "application/json":
+        return jsonify({"ok": True})
+    return redirect(request.referrer or url_for("main.feed"))
+
+
+@main_bp.route("/post/<int:post_id>/comment", methods=["POST"])
+@login_required
+def comment(post_id):
+    content = (request.form.get("content") or "").strip()
+    if content:
+        db.session.add(Comment(post_id=post_id, user_id=current_user.id, content=content))
+        post = db.session.get(Post, post_id)
+        if post and post.author_id != current_user.id:
+            db.session.add(Notification(recipient_id=post.author_id, actor_id=current_user.id,
+                                        kind="comment", text=f"{current_user.full_name} commented on your post"))
+        db.session.commit()
+    return redirect(url_for("main.feed"))
+
+
+@main_bp.route("/profile")
+@main_bp.route("/profile/<username>")
+@login_required
+def profile(username=None):
+    user = current_user if username is None else User.query.filter_by(username=username).first_or_404()
+    posts = Post.query.filter_by(author_id=user.id).order_by(Post.created_at.desc()).all()
+    return render_template("profile.html", profile=user, posts=posts)
+
+
+@main_bp.route("/profile/edit", methods=["GET", "POST"])
+@login_required
+def edit_profile():
+    if request.method == "POST":
+        current_user.full_name = request.form.get("full_name", current_user.full_name).strip()
+        current_user.bio = request.form.get("bio", "")
+        current_user.location = request.form.get("location", "")
+        current_user.website = request.form.get("website", "")
+        avatar = save_upload(request.files.get("avatar"))
+        cover = save_upload(request.files.get("cover"))
+        if avatar:
+            current_user.avatar = avatar
+        if cover:
+            current_user.cover = cover
+        db.session.commit()
+        return redirect(url_for("main.profile"))
+    return render_template("profile_edit.html")
+
+
+@main_bp.route("/friends")
+@login_required
+def friends():
+    incoming = FriendRequest.query.filter_by(recipient_id=current_user.id, status="pending").all()
+    outgoing = FriendRequest.query.filter_by(sender_id=current_user.id, status="pending").all()
+    suggestions = User.query.filter(
+        User.id != current_user.id,
+        User.is_verified.is_(True),
+        User.is_suspended.is_(False),
+    ).limit(12).all()
+    return render_template("friends.html", incoming=incoming, outgoing=outgoing, suggestions=suggestions)
+
+
+@main_bp.route("/friend-request/<int:user_id>", methods=["POST"])
+@login_required
+def send_friend_request(user_id):
+    target = db.session.get(User, user_id)
+    if (not target or target.id == current_user.id
+            or not target.is_verified or target.is_suspended):
+        return redirect(url_for("main.friends"))
+    existing = FriendRequest.query.filter_by(sender_id=current_user.id, recipient_id=user_id,
+                                              status="pending").first()
+    if not existing:
+        db.session.add(FriendRequest(sender_id=current_user.id, recipient_id=user_id))
+        db.session.add(Notification(recipient_id=user_id, actor_id=current_user.id,
+                                    kind="friend", text=f"{current_user.full_name} sent you a friend request"))
+        db.session.commit()
+    return redirect(url_for("main.friends"))
+
+
+@main_bp.route("/friend-request/<int:request_id>/<action>", methods=["POST"])
+@login_required
+def respond_friend_request(request_id, action):
+    req = db.session.get(FriendRequest, request_id)
+    if req and req.recipient_id == current_user.id:
+        if action == "accept":
+            req.status = "accepted"
+            req.sender.friends.append(current_user)
+        elif action == "reject":
+            req.status = "rejected"
+        db.session.commit()
+    return redirect(url_for("main.friends"))
+
+
+@main_bp.route("/messages")
+@main_bp.route("/messages/<int:conversation_id>")
+@login_required
+def messages(conversation_id=None):
+    conversations = Conversation.query.join(Conversation.members).filter(
+        User.id == current_user.id).order_by(Conversation.created_at.desc()).all()
+    conversation = None
+    chat_messages = []
+    if conversation_id is not None:
+        conversation = db.session.get(Conversation, conversation_id)
+        if conversation is None or current_user not in conversation.members:
+            abort(404)
+        chat_messages = conversation.messages.order_by(Message.created_at.asc()).all()
+
+    q = request.args.get("q", "").strip()
+    users_query = User.query.filter(
+        User.id != current_user.id,
+        User.is_verified.is_(True),
+        User.is_suspended.is_(False),
+    )
+    if q:
+        users_query = users_query.filter(
+            User.full_name.ilike(f"%{q}%") | User.username.ilike(f"%{q}%")
+        )
+    users = users_query.limit(12).all()
+    conversation_labels = {}
+    latest_messages = {}
+    for item in conversations:
+        if item.is_group:
+            conversation_labels[item.id] = item.name or "Group conversation"
+        else:
+            other_members = [
+                member for member in item.members if member.id != current_user.id
+            ]
+            conversation_labels[item.id] = (
+                other_members[0].full_name if other_members else "Saved messages"
+            )
+        latest_messages[item.id] = item.messages.order_by(
+            Message.created_at.desc()
+        ).first()
+
+    if q:
+        query = q.casefold()
+        conversations = [
+            item for item in conversations
+            if query in conversation_labels[item.id].casefold()
+            or query in (latest_messages[item.id].content.casefold()
+                         if latest_messages[item.id] else "")
+            or any(query in member.full_name.casefold() for member in item.members)
+        ]
+
+    return render_template(
+        "messaging.html",
+        conversations=conversations,
+        conversation=conversation,
+        conversation_labels=conversation_labels,
+        latest_messages=latest_messages,
+        chat_messages=chat_messages,
+        users=users,
+        q=q,
+    )
+
+
+def get_or_create_conversation(first_user, second_user):
+    expected_members = {first_user.id, second_user.id}
+    candidates = Conversation.query.filter_by(is_group=False).join(
+        Conversation.members
+    ).filter(User.id == first_user.id).all()
+    for candidate in candidates:
+        member_ids = {member.id for member in candidate.members}
+        if member_ids == expected_members and len(candidate.members) == len(expected_members):
+            return candidate
+
+    conversation = Conversation(is_group=False)
+    conversation.members.append(first_user)
+    if second_user.id != first_user.id:
+        conversation.members.append(second_user)
+    db.session.add(conversation)
+    db.session.commit()
+    return conversation
+
+
+@main_bp.route("/conversation/start/<int:user_id>", methods=["POST"])
+@login_required
+def start_conversation(user_id):
+    other = db.session.get(User, user_id)
+    if not other or not other.is_verified or other.is_suspended:
+        return redirect(url_for("main.messages"))
+    conversation = get_or_create_conversation(current_user, other)
+    return redirect(url_for("main.messages", conversation_id=conversation.id))
+
+
+@main_bp.route("/conversation/self", methods=["POST"])
+@login_required
+def start_self_conversation():
+    conversation = get_or_create_conversation(current_user, current_user)
+    return redirect(url_for("main.messages", conversation_id=conversation.id))
+
+
+@main_bp.route("/conversation/<int:conversation_id>/message", methods=["POST"])
+@login_required
+def send_message(conversation_id):
+    conversation = db.session.get(Conversation, conversation_id)
+    content = (request.form.get("content") or "").strip()
+    if conversation is None or current_user not in conversation.members:
+        abort(404)
+    if content:
+        db.session.add(Message(conversation_id=conversation.id, sender_id=current_user.id, content=content))
+        db.session.commit()
+    return redirect(url_for("main.messages", conversation_id=conversation_id))
+
+
+@main_bp.route("/stories")
+@login_required
+def stories():
+    active = Story.query.filter(Story.expires_at > __import__("datetime").datetime.utcnow()).order_by(
+        Story.created_at.desc()).all()
+    return render_template("stories.html", stories=active)
+
+
+@main_bp.route("/stories/create", methods=["POST"])
+@login_required
+def create_story():
+    content = (request.form.get("content") or "").strip()
+    media = save_upload(request.files.get("media"))
+    if content or media:
+        db.session.add(Story(author_id=current_user.id, content=content, media=media,
+                             media_type="image" if media else "text"))
+        db.session.commit()
+    return redirect(url_for("main.stories"))
+
+
+@main_bp.route("/groups")
+@login_required
+def groups():
+    communities = Community.query.order_by(Community.created_at.desc()).all()
+    return render_template("groups.html", communities=communities)
+
+
+@main_bp.route("/groups/create", methods=["POST"])
+@login_required
+def create_group():
+    name = (request.form.get("name") or "").strip()
+    if name:
+        db.session.add(Community(name=name, description=request.form.get("description", ""),
+                                 privacy=request.form.get("privacy", "Public"),
+                                 owner_id=current_user.id))
+        db.session.commit()
+    return redirect(url_for("main.groups"))
+
+
+@main_bp.route("/pages")
+@login_required
+def pages():
+    pages = Page.query.order_by(Page.created_at.desc()).all()
+    return render_template("pages.html", pages=pages)
+
+
+@main_bp.route("/pages/create", methods=["POST"])
+@login_required
+def create_page():
+    name = (request.form.get("name") or "").strip()
+    if name:
+        db.session.add(Page(name=name, description=request.form.get("description", ""),
+                            owner_id=current_user.id))
+        db.session.commit()
+    return redirect(url_for("main.pages"))
+
+
+@main_bp.route("/marketplace")
+@login_required
+def marketplace():
+    query = request.args.get("q", "").strip()
+    listings = Listing.query
+    if query:
+        listings = listings.filter(Listing.title.ilike(f"%{query}%"))
+    listings = listings.order_by(Listing.created_at.desc()).all()
+    return render_template("marketplace.html", listings=listings)
+
+
+@main_bp.route("/marketplace/create", methods=["POST"])
+@login_required
+def create_listing():
+    title = (request.form.get("title") or "").strip()
+    try:
+        price = float(request.form.get("price") or 0)
+    except ValueError:
+        price = 0
+    if title:
+        db.session.add(Listing(seller_id=current_user.id, title=title,
+                               description=request.form.get("description", ""), price=price,
+                               category=request.form.get("category", "Other"),
+                               location=request.form.get("location", ""),
+                               image=save_upload(request.files.get("image"))))
+        db.session.commit()
+    return redirect(url_for("main.marketplace"))
+
+
+@main_bp.route("/search")
+@login_required
+def search():
+    q = request.args.get("q", "").strip()
+    people = []
+    people = User.query.filter(
+        (User.full_name.ilike(f"%{q}%") | User.username.ilike(f"%{q}%")),
+        User.is_verified.is_(True),
+        User.is_suspended.is_(False),
+    ).all() if q else []
+    posts = Post.query.filter(Post.content.ilike(f"%{q}%")).all() if q else []
+    groups = Community.query.filter(Community.name.ilike(f"%{q}%")).all() if q else []
+    listings = Listing.query.filter(Listing.title.ilike(f"%{q}%")).all() if q else []
+    return render_template("search.html", q=q, people=people, posts=posts,
+                           groups=groups, listings=listings)
+
+
+@main_bp.route("/settings", methods=["GET", "POST"])
+@login_required
+def settings():
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "privacy":
+            flash("Privacy preferences saved.", "success")
+        elif action == "password":
+            old = request.form.get("old_password", "")
+            new = request.form.get("new_password", "")
+            if current_user.check_password(old) and len(new) >= 8:
+                current_user.set_password(new)
+                db.session.commit()
+                flash("Password updated.", "success")
+            else:
+                flash("Current password or new password is invalid.", "error")
+    return render_template("settings.html")

@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Create account — DEREX{% endblock %}
+{% block body %}
+<main class="auth-page register-page">
+  <section class="auth-aside"><a class="brand brand-light" href="/"><span class="brand-mark">D</span><span>DEREX</span></a><div><p class="eyebrow">JOIN DEREX</p><h1>Make meaningful connections.</h1></div></section>
+  <section class="auth-panel"><form class="auth-form" method="post">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="auth-heading"><p>CREATE YOUR ACCOUNT</p><h2>Become part of DEREX</h2></div>
+    <div class="form-grid">
+      <label>Full name<input name="full_name" required></label>
+      <label>Username<input name="username" pattern="[a-zA-Z0-9_]+" required></label>
+      <label>Email address<input name="email" type="email" required></label>
+      <label>Phone number <span>(required for account verification)</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+1 415 555 2671" pattern="\+[1-9][0-9]{7,14}" title="Include your country calling code, for example +14155552671" required></label>
+      <label>Password<input name="password" type="password" minlength="8" required></label>
+      <label>Confirm password<input name="confirm_password" type="password" minlength="8" required></label>
+      <label>Date of birth<input name="date_of_birth" type="date"></label>
+      <label>Gender <span>(optional)</span><select name="gender"><option value="">Prefer not to say</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>Other</option></select></label>
+    </div>
+    <label class="check terms"><input type="checkbox" name="terms" required> I agree to the Terms of Service and Privacy Policy.</label>
+    <button class="button button-primary full" type="submit">Create account</button>
+    <p class="auth-switch">Already a member? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+  </form></section>
+</main>
+{% endblock %}
