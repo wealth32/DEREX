@@ -1,12 +1,8 @@
-import re
-from datetime import datetime, timedelta
-
 import pytest
-from werkzeug.security import check_password_hash
 
 from derex import create_app
 from derex.extensions import db, socketio
-from derex.models import Conversation, Message, PhoneVerification, User
+from derex.models import Conversation, Message, User
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
 
@@ -19,14 +15,7 @@ class TestConfig:
     UPLOAD_FOLDER = "uploads"
     WTF_CSRF_ENABLED = False
     RATELIMIT_ENABLED = False
-    TWILIO_ACCOUNT_SID = None
-    TWILIO_AUTH_TOKEN = None
-    TWILIO_FROM_NUMBER = None
-    SMS_TIMEOUT = 15
-    OTP_DEV_MODE = False
     BOOTSTRAP_ADMIN_EMAIL = ""
-    OTP_TTL_MINUTES = 10
-    OTP_MAX_ATTEMPTS = 5
 
 
 @pytest.fixture
@@ -67,30 +56,17 @@ def create_logged_in_user(app, client, username):
     return user_id
 
 
-def create_verified_user(
-    client,
-    monkeypatch,
-    username="member",
-    email="member@example.test",
-    phone="+14155552671",
-):
-    sent = {}
-    monkeypatch.setattr(
-        "derex.routes.auth.send_verification_code",
-        lambda destination, code: sent.update(destination=destination, code=code),
-    )
-    response = client.post("/register", data={
+def register_account(client, username="member", **overrides):
+    data = {
         "full_name": "Avery Stone",
         "username": username,
-        "email": email,
-        "phone": phone,
+        "email": f"{username}@example.test",
         "password": "SecurePass123",
         "confirm_password": "SecurePass123",
         "terms": "on",
-    })
-    assert response.status_code == 302
-    assert response.headers["Location"].endswith("/verify-phone")
-    return sent
+    }
+    data.update(overrides)
+    return client.post("/register", data=data)
 
 
 def test_no_seeded_demo_accounts(app, client):
@@ -101,161 +77,66 @@ def test_no_seeded_demo_accounts(app, client):
     assert "Alex Morgan" not in response.get_data(as_text=True)
 
 
-def test_registration_requires_phone_otp(client, app, monkeypatch):
-    sent = create_verified_user(client, monkeypatch)
-    with app.app_context():
-        user = User.query.filter_by(username="member").one()
-        verification = PhoneVerification.query.filter_by(user_id=user.id).one()
-        assert sent["destination"] == user.phone
-        assert re.fullmatch(r"\d{6}", sent["code"])
-        assert sent["code"] not in verification.code_hash
-        assert not user.is_verified
-        assert not user.is_active_account
-
-    response = client.post("/verify-phone", data={"code": sent["code"]})
+def test_registration_completes_without_phone_or_otp(client, app):
+    response = register_account(client)
     assert response.status_code == 302
     assert response.headers["Location"].endswith("/feed")
+    assert client.get("/feed").status_code == 200
+    assert client.get("/verify-phone").status_code == 404
+
     with app.app_context():
         user = User.query.filter_by(username="member").one()
         assert user.is_verified
         assert user.is_active_account
-        assert PhoneVerification.query.filter_by(user_id=user.id).first() is None
+        assert user.phone is None
 
 
-def test_wrong_code_is_rejected_and_limited(client, app, monkeypatch):
-    sent = create_verified_user(client, monkeypatch)
-    wrong_code = "000000" if sent["code"] != "000000" else "999999"
-    response = client.post("/verify-phone", data={"code": wrong_code})
-    assert response.status_code == 200
-    assert "not valid" in response.get_data(as_text=True)
-    with app.app_context():
-        verification = PhoneVerification.query.one()
-        assert verification.attempts == 1
-
-
-def test_expired_code_must_be_resent(client, app, monkeypatch):
-    sent = create_verified_user(client, monkeypatch)
-    with app.app_context():
-        verification = PhoneVerification.query.one()
-        verification.expires_at = datetime.utcnow() - timedelta(minutes=1)
-        db.session.commit()
-    response = client.post("/verify-phone", data={"code": sent["code"]})
-    assert "code has expired" in response.get_data(as_text=True).lower()
-    with app.app_context():
-        assert PhoneVerification.query.count() == 0
-
-
-def test_signup_fails_clearly_when_sms_is_unconfigured(client, app):
-    response = client.post("/register", data={
-        "full_name": "Avery Stone",
-        "username": "avery",
-        "email": "avery@example.test",
-        "phone": "+14155552672",
-        "password": "SecurePass123",
-        "confirm_password": "SecurePass123",
-        "terms": "on",
-    })
-    assert response.status_code == 200
-    assert "verification text. check the sms service" in response.get_data(as_text=True).lower()
-    with app.app_context():
-        assert User.query.count() == 0
-        assert PhoneVerification.query.count() == 0
-
-
-def test_unverified_user_cannot_sign_in(client, monkeypatch):
-    create_verified_user(client, monkeypatch)
-    client.get("/logout")
-    response = client.post("/login", data={
-        "identity": "member",
-        "password": "SecurePass123",
-    })
+def test_phone_is_optional_but_validated_when_provided(client, app):
+    response = register_account(
+        client,
+        "formatted_phone",
+        phone="+1 (415) 555-2674",
+    )
     assert response.status_code == 302
-    assert response.headers["Location"].endswith("/verify-phone")
+    with app.app_context():
+        assert User.query.filter_by(username="formatted_phone").one().phone == "+14155552674"
 
-
-def test_authenticated_pages_work_after_verification(client, monkeypatch):
-    sent = create_verified_user(client, monkeypatch)
-    client.post("/verify-phone", data={"code": sent["code"]})
-    for path in (
-        "/feed", "/profile", "/friends", "/messages", "/stories", "/groups",
-        "/pages", "/marketplace", "/search", "/settings",
-    ):
-        response = client.get(path)
-        assert response.status_code == 200, path
-
-
-def test_phone_number_is_required_and_must_have_country_code(client):
-    response = client.post("/register", data={
-        "full_name": "Avery Stone",
-        "username": "no_phone",
-        "email": "no-phone@example.test",
-        "phone": "4155552671",
-        "password": "SecurePass123",
-        "confirm_password": "SecurePass123",
-        "terms": "on",
-    })
+    client.get("/logout")
+    response = register_account(
+        client,
+        "invalid_phone",
+        phone="4155552671",
+        email="invalid-phone@example.test",
+    )
     assert response.status_code == 200
     assert "valid phone number with its country code" in response.get_data(as_text=True).lower()
+    with app.app_context():
+        assert User.query.filter_by(username="invalid_phone").first() is None
 
 
-def test_signup_normalizes_phone_number(client, monkeypatch):
-    sent = {}
-    monkeypatch.setattr(
-        "derex.routes.auth.send_verification_code",
-        lambda destination, code: sent.update(destination=destination, code=code),
-    )
-    response = client.post("/register", data={
-        "full_name": "Avery Stone",
-        "username": "formatted_phone",
-        "email": "formatted@example.test",
-        "phone": "+1 (415) 555-2674",
+def test_legacy_unverified_accounts_can_sign_in(client, app):
+    with app.app_context():
+        user = User(
+            full_name="Legacy Member",
+            username="legacy_member",
+            email="legacy@example.test",
+            is_verified=False,
+            is_active_account=False,
+        )
+        user.set_password("SecurePass123")
+        db.session.add(user)
+        db.session.commit()
+
+    response = client.post("/login", data={
+        "identity": "legacy_member",
         "password": "SecurePass123",
-        "confirm_password": "SecurePass123",
-        "terms": "on",
     })
     assert response.status_code == 302
-    assert sent["destination"] == "+14155552674"
-
-
-def test_resend_issues_a_new_phone_code(client, app, monkeypatch):
-    sent_codes = []
-    monkeypatch.setattr(
-        "derex.routes.auth.send_verification_code",
-        lambda destination, code: sent_codes.append((destination, code)),
-    )
-    client.post("/register", data={
-        "full_name": "Avery Stone",
-        "username": "resend_member",
-        "email": "resend@example.test",
-        "phone": "+14155552675",
-        "password": "SecurePass123",
-        "confirm_password": "SecurePass123",
-        "terms": "on",
-    })
-    response = client.post("/verify-phone/resend", follow_redirects=True)
-    assert response.status_code == 200
-    assert len(sent_codes) == 2
-    assert sent_codes[0][0] == sent_codes[1][0] == "+14155552675"
-    assert sent_codes[0][1] != sent_codes[1][1]
+    assert response.headers["Location"].endswith("/feed")
     with app.app_context():
-        verification = PhoneVerification.query.one()
-        assert check_password_hash(verification.code_hash, sent_codes[1][1])
-
-
-def test_development_otp_is_shown_without_sms_provider(client, app):
-    app.config["OTP_DEV_MODE"] = True
-    response = client.post("/register", data={
-        "full_name": "Local Member",
-        "username": "local_member",
-        "email": "local@example.test",
-        "phone": "+14155552673",
-        "password": "SecurePass123",
-        "confirm_password": "SecurePass123",
-        "terms": "on",
-    }, follow_redirects=True)
-    assert response.status_code == 200
-    assert "development mode: use code" in response.get_data(as_text=True).lower()
-    assert "/verify-phone" in response.request.path
+        user = User.query.filter_by(username="legacy_member").one()
+        assert user.is_verified
+        assert user.is_active_account
 
 
 def test_user_can_create_self_conversation_and_save_messages(client, app):

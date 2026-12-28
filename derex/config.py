@@ -1,5 +1,4 @@
 import os
-import secrets
 from pathlib import Path
 
 
@@ -32,13 +31,4 @@ class Config:
         or os.getenv("SESSION_COOKIE_SECURE", "false").lower() == "true"
     )
     REMEMBER_COOKIE_SECURE = SESSION_COOKIE_SECURE
-    TWILIO_ACCOUNT_SID = os.getenv("TWILIO_ACCOUNT_SID")
-    TWILIO_AUTH_TOKEN = os.getenv("TWILIO_AUTH_TOKEN")
-    TWILIO_FROM_NUMBER = os.getenv("TWILIO_FROM_NUMBER")
-    SMS_TIMEOUT = int(os.getenv("SMS_TIMEOUT", "15"))
-    OTP_DEV_MODE = os.getenv(
-        "OTP_DEV_MODE", "true" if APP_ENV != "production" else "false"
-    ).lower() == "true"
     BOOTSTRAP_ADMIN_EMAIL = os.getenv("BOOTSTRAP_ADMIN_EMAIL", "").strip().lower()
-    OTP_TTL_MINUTES = 10
-    OTP_MAX_ATTEMPTS = 5
