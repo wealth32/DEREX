@@ -18,7 +18,7 @@
     <section class="notification-list panel">
       {% for notification in notifications %}
       <a class="notification-item {% if not notification.is_read %}unread{% endif %}"
-         href="{{ notification.link or url_for('main.feed') }}">
+         href="{% if notification.link and notification.link != '/' %}{{ notification.link }}{% elif notification.kind in ('friend', 'friend_accept') %}{{ url_for('main.friends') }}{% else %}{{ url_for('main.feed') }}{% endif %}">
         {% if notification.actor %}
         {{ user_avatar(notification.actor, "notification-avatar") }}
         {% else %}

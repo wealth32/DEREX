@@ -219,16 +219,22 @@ def test_notification_inbox_badge_and_mark_all_read(app, client):
             text="A friend commented on your post",
             link="/feed",
         ))
+        db.session.add(Notification(
+            recipient_id=user_id,
+            kind="friend",
+            text="A friend sent you a friend request",
+        ))
         db.session.commit()
 
     page = client.get("/notifications").get_data(as_text=True)
     assert "A friend commented on your post" in page
-    assert 'aria-label="Notifications, 1 unread"' in page
+    assert 'aria-label="Notifications, 2 unread"' in page
+    assert 'href="/friends"' in page
     assert "Mark all as read" in page
     client.post("/notifications/read")
     with app.app_context():
         assert Notification.query.filter_by(recipient_id=user_id, is_read=False).count() == 0
-    assert 'aria-label="Notifications, 1 unread"' not in client.get("/feed").get_data(as_text=True)
+    assert 'aria-label="Notifications, 2 unread"' not in client.get("/feed").get_data(as_text=True)
 
 
 def test_story_video_persists_and_has_a_playable_viewer(client, app):

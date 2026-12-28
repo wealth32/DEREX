@@ -81,6 +81,23 @@ document.addEventListener("DOMContentLoaded", () => {
       });
     });
   });
+  document.querySelectorAll(".story-tile-media, .story-preview-media").forEach((image) => {
+    image.addEventListener("error", () => image.remove(), { once: true });
+    if (image.complete && image.naturalWidth === 0) image.remove();
+  });
+  document.querySelectorAll(".story-viewer-content > img, .story-viewer-content > video").forEach((media) => {
+    const showUnavailable = () => {
+      const notice = document.createElement("p");
+      notice.className = "story-media-unavailable";
+      notice.textContent = "This story media is no longer available. New stories are saved securely.";
+      media.replaceWith(notice);
+    };
+    media.addEventListener("error", showUnavailable, { once: true });
+    if ((media instanceof HTMLImageElement && media.complete && media.naturalWidth === 0)
+      || (media instanceof HTMLVideoElement && media.error)) {
+      showUnavailable();
+    }
+  });
 
   const postMediaInput = document.getElementById("post-media");
   const mediaGuidance = document.getElementById("media-guidance");
