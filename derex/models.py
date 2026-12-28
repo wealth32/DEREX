@@ -99,7 +99,15 @@ class Post(db.Model):
                                cascade="all, delete-orphan")
     reactions = db.relationship("Reaction", backref="post", lazy="dynamic",
                                 cascade="all, delete-orphan")
+    media_blob = db.relationship("PostMedia", back_populates="post", uselist=False,
+                                  cascade="all, delete-orphan")
 
+
+class PostMedia(db.Model):
+    post_id = db.Column(db.Integer, db.ForeignKey("post.id"), primary_key=True)
+    content_type = db.Column(db.String(40), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    post = db.relationship("Post", back_populates="media_blob")
 
 class Reaction(db.Model):
     id = db.Column(db.Integer, primary_key=True)

@@ -5,7 +5,8 @@ import pytest
 from derex import create_app
 from derex.extensions import db, socketio
 from derex.models import (
-    Community, Conversation, Message, Page, Post, ProfilePhoto, User, UserPreference,
+    Community, Conversation, FriendRequest, Message, Page, Post, PostMedia,
+    ProfilePhoto, User, UserPreference,
 )
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
@@ -182,6 +183,86 @@ def test_post_has_working_share_action(client, app):
     assert f'id="post-{post_id}"' in page
     assert f'data-share-url="http://localhost/#post-{post_id}"' in page
     assert 'class="share-post"' in page
+
+
+def test_video_posts_are_saved_and_served_from_the_database(client, app):
+    author_id = create_logged_in_user(app, client, "video_member")
+    video_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"
+    response = client.post(
+        "/post",
+        data={"content": "", "media": (io.BytesIO(video_bytes), "clip.mp4")},
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        post = Post.query.one()
+        media = db.session.get(PostMedia, post.id)
+        assert post.author_id == author_id
+        assert post.media_type == "video"
+        assert media.content_type == "video/mp4"
+        post_id = post.id
+    feed = client.get("/feed").get_data(as_text=True)
+    assert f'<video class="post-media" src="/post-media/{post_id}"' in feed
+    served = client.get(f"/post-media/{post_id}")
+    assert served.status_code == 200
+    assert served.mimetype == "video/mp4"
+    assert served.data == video_bytes
+
+
+def test_friend_list_has_a_message_action_and_conversation_can_start(client, app):
+    owner_id = create_logged_in_user(app, client, "friend_member")
+    with app.app_context():
+        owner = db.session.get(User, owner_id)
+        friend = User(
+            full_name="New Friend",
+            username="new_friend",
+            email="new-friend@example.test",
+            is_verified=True,
+        )
+        friend.set_password("SecurePass123")
+        owner.friends.append(friend)
+        friend.friends.append(owner)
+        db.session.add(friend)
+        db.session.commit()
+        friend_id = friend.id
+
+    friends_page = client.get("/friends").get_data(as_text=True)
+    assert "Your friends 1" in friends_page
+    assert f"/conversation/start/{friend_id}" in friends_page
+    response = client.post(f"/conversation/start/{friend_id}")
+    assert response.status_code == 302
+    conversation_url = response.headers["Location"]
+    assert conversation_url.startswith("/messages/")
+    page = client.get(conversation_url).get_data(as_text=True)
+    assert "New Friend" in page
+    assert 'class="messages-shell has-conversation"' in page
+
+
+def test_accepting_friend_request_adds_both_friend_directions(client, app):
+    recipient_id = create_logged_in_user(app, client, "request_recipient")
+    with app.app_context():
+        sender = User(
+            full_name="Request Sender",
+            username="request_sender",
+            email="request-sender@example.test",
+            is_verified=True,
+        )
+        sender.set_password("SecurePass123")
+        request_record = FriendRequest(
+            sender=sender, recipient_id=recipient_id, status="pending"
+        )
+        db.session.add_all([sender, request_record])
+        db.session.commit()
+        request_id = request_record.id
+        sender_id = sender.id
+
+    response = client.post(f"/friend-request/{request_id}/accept")
+    assert response.status_code == 302
+    with app.app_context():
+        sender = db.session.get(User, sender_id)
+        recipient = db.session.get(User, recipient_id)
+        assert recipient in sender.friends
+        assert sender in recipient.friends
 
 
 def test_group_membership_and_page_follow_persist(client, app):

@@ -9,14 +9,20 @@
     <div class="profile-cover"><div class="cover-pattern">{% if profile.cover %}<img class="cover-photo" src="{{ url_for('main.uploaded_file', filename=profile.cover) }}" alt="Profile cover">{% endif %}</div></div>
     <header class="profile-head panel">
       {{ user_avatar(profile, "profile-avatar") }}<div class="profile-title"><h1>{{ profile.full_name }}</h1><p>@{{ profile.username }} · {{ profile.friends.count() }} friends</p></div>
-      {% if profile.id == current_user.id %}<a class="button button-secondary" href="{{ url_for('main.edit_profile') }}">Edit profile</a>{% else %}<form method="post" action="{{ url_for('main.send_friend_request', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary">Add friend</button></form>{% endif %}
+      {% if profile.id == current_user.id %}
+        <a class="button button-secondary" href="{{ url_for('main.edit_profile') }}">Edit profile</a>
+      {% elif is_friend %}
+        <form method="post" action="{{ url_for('main.start_conversation', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Message</button></form>
+      {% else %}
+        <form method="post" action="{{ url_for('main.send_friend_request', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary" type="submit">Add friend</button></form>
+      {% endif %}
     </header>
     <nav class="profile-tabs"><a class="active" href="#posts">Posts</a><a href="#about">About</a></nav>
     <div class="profile-grid">
       <aside id="about" class="profile-about panel"><h3>About</h3><p>{{ profile.bio or "No bio added yet." }}</p>{% if profile.location %}<p>Location: {{ profile.location }}</p>{% endif %}{% if profile.website %}<p>Website: {{ profile.website }}</p>{% endif %}</aside>
       <section id="posts" class="profile-posts">
         {% for post in posts %}
-        <article class="post panel"><header class="post-header">{{ user_avatar(profile) }}<div class="post-meta"><strong>{{ profile.full_name }}</strong><small>{{ post.created_at.strftime('%b') }} {{ post.created_at.day }} · {{ post.audience }}</small></div></header>{% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}{% if post.media %}<img class="post-media" src="/uploads/{{ post.media }}" alt="">{% endif %}</article>
+        <article class="post panel"><header class="post-header">{{ user_avatar(profile) }}<div class="post-meta"><strong>{{ profile.full_name }}</strong><small>{{ post.created_at.strftime('%b') }} {{ post.created_at.day }} · {{ post.audience }}</small></div></header>{% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}{% if post.media %}{% if post.media_type == "video" %}<video class="post-media" src="{{ url_for('main.post_media', post_id=post.id) }}" controls preload="metadata"></video>{% else %}<img class="post-media" src="{{ url_for('main.post_media', post_id=post.id) }}" alt="Post media">{% endif %}{% endif %}</article>
         {% else %}<section class="panel empty-state"><h3>No posts yet</h3></section>{% endfor %}
       </section>
     </div>

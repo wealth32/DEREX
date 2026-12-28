@@ -9,7 +9,7 @@ from flask_login import login_required, current_user
 from ..extensions import db
 from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
                       Conversation, Message, Story, Community, Page, Listing,
-                      UserPreference, ProfilePhoto)
+                      UserPreference, ProfilePhoto, PostMedia)
 
 main_bp = Blueprint("main", __name__)
 ALLOWED = {"png", "jpg", "jpeg", "gif", "mp4", "mov", "webm", "pdf"}
@@ -20,6 +20,20 @@ AVATAR_TYPES = {
     "gif": ("image/gif", (b"GIF87a", b"GIF89a")),
 }
 MAX_AVATAR_BYTES = 2 * 1024 * 1024
+MAX_POST_MEDIA_BYTES = 20 * 1024 * 1024
+POST_IMAGE_TYPES = {
+    "png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    "jpg": ("image/jpeg", b"\xff\xd8\xff"),
+    "jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+    "gif": ("image/gif", (b"GIF87a", b"GIF89a")),
+    "webp": ("image/webp", b"RIFF"),
+}
+POST_VIDEO_TYPES = {
+    "mp4": ("video/mp4", "ftyp"),
+    "m4v": ("video/mp4", "ftyp"),
+    "mov": ("video/quicktime", "ftyp"),
+    "webm": ("video/webm", "\x1aE\xdf\xa3"),
+}
 
 
 def save_upload(file):
@@ -66,6 +80,21 @@ def profile_photo(user_id):
     return send_file(BytesIO(placeholder.encode("utf-8")), mimetype="image/svg+xml", max_age=3600)
 
 
+@main_bp.route("/post-media/<int:post_id>")
+def post_media(post_id):
+    post = db.session.get(Post, post_id)
+    if post is None or not post.media:
+        abort(404)
+    media = db.session.get(PostMedia, post_id)
+    if media:
+        return send_file(BytesIO(media.data), mimetype=media.content_type, conditional=True)
+    filename = secure_filename(post.media)
+    upload_path = os.path.join(main_bp.app.config["UPLOAD_FOLDER"], filename)
+    if filename == post.media and os.path.isfile(upload_path):
+        return send_from_directory(main_bp.app.config["UPLOAD_FOLDER"], filename)
+    abort(404)
+
+
 @main_bp.route("/feed")
 @login_required
 def feed():
@@ -88,19 +117,50 @@ def feed():
 @login_required
 def create_post():
     content = (request.form.get("content") or "").strip()
-    file = request.files.get("media")
-    media = save_upload(file)
-    ext = media.rsplit(".", 1)[-1].lower() if media else ""
-    if not content and not media:
+    upload = request.files.get("media")
+    extension = upload.filename.rsplit(".", 1)[-1].lower() if upload and upload.filename else ""
+    image_type = POST_IMAGE_TYPES.get(extension)
+    video_type = POST_VIDEO_TYPES.get(extension)
+    if upload and upload.filename and not image_type and not video_type:
+        flash("Choose a PNG, JPEG, GIF, WebP, MP4, M4V, MOV, or WebM file.", "error")
+        return redirect(url_for("main.feed"))
+    media_data = upload.stream.read(MAX_POST_MEDIA_BYTES + 1) if extension else b""
+    if len(media_data) > MAX_POST_MEDIA_BYTES:
+        flash("Photos and videos must be 20 MB or smaller.", "error")
+        return redirect(url_for("main.feed"))
+    if image_type:
+        signature = image_type[1]
+        valid_signature = (
+            media_data.startswith(signature)
+            and (extension != "webp" or media_data[8:12] == b"WEBP")
+            if isinstance(signature, bytes)
+            else any(media_data.startswith(item) for item in signature)
+        )
+        if not valid_signature:
+            flash("The selected file is not a valid image.", "error")
+            return redirect(url_for("main.feed"))
+    if video_type:
+        video_signature = video_type[1].encode("latin-1") if extension == "webm" else video_type[1].encode()
+        has_signature = media_data.startswith(video_signature) if extension == "webm" else media_data[4:8] == video_signature
+        if not has_signature:
+            flash("The selected file is not a supported video.", "error")
+            return redirect(url_for("main.feed"))
+    has_media = bool(media_data)
+    if not content and not has_media:
         flash("Write something or add media.", "error")
         return redirect(url_for("main.feed"))
+    media = f"{uuid4().hex}.{extension}" if has_media else ""
     post = Post(author_id=current_user.id, content=content, media=media,
-                media_type="video" if ext in {"mp4", "mov", "webm"} else "image",
+                media_type="video" if video_type else ("image" if image_type else ""),
                 feeling=request.form.get("feeling", ""),
                 location=request.form.get("location", ""),
                 audience=request.form.get("audience", "Public"),
                 background=request.form.get("background", ""))
     db.session.add(post)
+    if has_media:
+        content_type = (video_type or image_type)[0]
+        db.session.flush()
+        db.session.add(PostMedia(post_id=post.id, content_type=content_type, data=media_data))
     db.session.commit()
     return redirect(url_for("main.feed"))
 
@@ -157,7 +217,8 @@ def comment(post_id):
 def profile(username=None):
     user = current_user if username is None else User.query.filter_by(username=username).first_or_404()
     posts = Post.query.filter_by(author_id=user.id).order_by(Post.created_at.desc()).all()
-    return render_template("profile.html", profile=user, posts=posts)
+    is_friend = current_user.friends.filter_by(id=user.id).first() is not None
+    return render_template("profile.html", profile=user, posts=posts, is_friend=is_friend)
 
 
 @main_bp.route("/profile/edit", methods=["GET", "POST"])
@@ -215,7 +276,9 @@ def friends():
         User.is_verified.is_(True),
         User.is_suspended.is_(False),
     ).limit(12).all()
-    return render_template("friends.html", incoming=incoming, outgoing=outgoing, suggestions=suggestions)
+    friends = current_user.friends.order_by(User.full_name.asc()).all()
+    return render_template("friends.html", incoming=incoming, outgoing=outgoing,
+                           suggestions=suggestions, friends=friends)
 
 
 @main_bp.route("/friend-request/<int:user_id>", methods=["POST"])
@@ -242,7 +305,10 @@ def respond_friend_request(request_id, action):
     if req and req.recipient_id == current_user.id:
         if action == "accept":
             req.status = "accepted"
-            req.sender.friends.append(current_user)
+            if req.sender.friends.filter_by(id=current_user.id).first() is None:
+                req.sender.friends.append(current_user)
+            if current_user.friends.filter_by(id=req.sender.id).first() is None:
+                current_user.friends.append(req.sender)
         elif action == "reject":
             req.status = "rejected"
         db.session.commit()

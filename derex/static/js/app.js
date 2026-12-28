@@ -59,6 +59,31 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  const postMediaInput = document.getElementById("post-media");
+  const mediaGuidance = document.getElementById("media-guidance");
+  postMediaInput?.addEventListener("change", () => {
+    const file = postMediaInput.files?.[0];
+    if (file && mediaGuidance) {
+      const sizeInMb = (file.size / (1024 * 1024)).toFixed(1);
+      mediaGuidance.textContent = `${file.name} · ${sizeInMb} MB selected`;
+    }
+  });
+
+  document.querySelectorAll(".post-media").forEach((media) => {
+    const showUnavailable = () => {
+      const message = document.createElement("p");
+      message.className = "media-unavailable";
+      message.textContent = "This upload is unavailable. Please create a new post to share it again.";
+      media.replaceWith(message);
+    };
+    media.addEventListener("error", showUnavailable, { once: true });
+    if (media instanceof HTMLImageElement && media.complete && media.naturalWidth === 0) {
+      showUnavailable();
+    } else if (media instanceof HTMLVideoElement && media.error) {
+      showUnavailable();
+    }
+  });
+
   async function copyPostLink(button) {
     const url = button.dataset.shareUrl;
     if (!url) return;

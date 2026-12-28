@@ -17,7 +17,7 @@
       <div class="composer-top">{{ user_avatar(current_user) }}<input name="content" placeholder="What would you like to share, {{ current_user.full_name.split()[0] }}?" autocomplete="off"></div>
       <div class="composer-tools">
         <label class="tool" for="post-media">Photo / video</label>
-        <input id="post-media" class="visually-hidden" type="file" name="media" accept="image/*,video/*">
+        <input id="post-media" class="visually-hidden" type="file" name="media" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/x-m4v,video/quicktime,video/webm" aria-describedby="media-guidance">
         <button class="tool composer-toggle" type="button" aria-expanded="false" data-composer-field="feeling">Feeling</button>
         <input class="composer-extra" data-composer-input="feeling" name="feeling" placeholder="Add a feeling" hidden>
         <button class="tool composer-toggle" type="button" aria-expanded="false" data-composer-field="location">Location</button>
@@ -29,6 +29,7 @@
         </select>
         <button class="post-button" type="submit">Post</button>
       </div>
+      <p class="media-guidance" id="media-guidance">Images and videos up to 20 MB. Supported videos: MP4, M4V, MOV, WebM.</p>
     </form>
     {% for post in posts %}
     <article class="post panel" id="post-{{ post.id }}">
@@ -39,7 +40,7 @@
       </header>
       {% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}
       {% if post.media %}
-        {% if post.media_type == "video" %}<video class="post-media" src="/uploads/{{ post.media }}" controls></video>{% else %}<img class="post-media" src="/uploads/{{ post.media }}" alt="Post media">{% endif %}
+        {% if post.media_type == "video" %}<video class="post-media" src="{{ url_for('main.post_media', post_id=post.id) }}" controls preload="metadata"></video>{% else %}<img class="post-media" src="{{ url_for('main.post_media', post_id=post.id) }}" alt="Post media">{% endif %}
       {% endif %}
       <div class="post-counts"><span>{{ post.reactions.count() }} reactions</span><span>{{ post.comments.count() }} comments</span></div>
       <div class="post-actions">

@@ -10,6 +10,7 @@
     <div class="section-tabs" role="tablist" aria-label="Friends">
       <button class="active" type="button" role="tab" aria-selected="true" data-view-target="friend-requests">Requests {{ incoming|length }}</button>
       <button type="button" role="tab" aria-selected="false" data-view-target="friend-suggestions">People you may know</button>
+      <button type="button" role="tab" aria-selected="false" data-view-target="friend-list">Your friends {{ friends|length }}</button>
     </div>
     <section id="friend-requests" class="tab-view">
       {% if incoming %}
@@ -39,6 +40,25 @@
         <section class="panel empty-state"><h2>No suggestions yet</h2><p>New members will appear here.</p></section>
         {% endfor %}
       </div>
+    </section>
+    <section id="friend-list" class="tab-view" hidden>
+      {% if friends %}
+      <div class="card-grid">
+        {% for user in friends %}
+        <article class="person-card panel">
+          {{ user_avatar(user, "person-avatar") }}
+          <h3><a href="{{ url_for('main.profile', username=user.username) }}">{{ user.full_name }}</a></h3>
+          <p>@{{ user.username }}</p>
+          <form method="post" action="{{ url_for('main.start_conversation', user_id=user.id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button button-primary full" type="submit">Message</button>
+          </form>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <section class="panel empty-state"><h2>You have no friends yet</h2><p>Send or accept a friend request to start a connection.</p></section>
+      {% endif %}
     </section>
   </section>
 </main>

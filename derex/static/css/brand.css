@@ -25,6 +25,7 @@ body { background: #f1f1ef; }
 .composer-toggle { border: 0; background: transparent; color: var(--interactive); }
 .composer-extra { width: 150px; height: 34px; padding: 0 9px; border: 1px solid var(--line); border-radius: 6px; }
 .composer-extra[hidden] { display: none; }
+.media-guidance { margin: 4px 2px 0; color: var(--muted); font-size: .72rem; }
 .post-actions button, .button, .tool, .side-nav a, .mobile-nav a, .section-tabs button { transition: background-color .18s ease, color .18s ease, transform .18s ease, box-shadow .18s ease; }
 .post:hover, .person-card:hover, .community-card:hover, .listing-card:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgba(20, 22, 24, .08); }
 .button:active, .post-actions button:active { transform: translateY(1px); }
@@ -33,6 +34,8 @@ body { background: #f1f1ef; }
 .tab-view[hidden], [data-results-category][hidden] { display: none !important; }
 .profile-tabs a { scroll-margin-top: 80px; }
 .profile-about, .profile-posts { scroll-margin-top: 80px; }
+.chat-back { display: none; }
+.media-unavailable { padding: 18px; border: 1px solid var(--line); background: #f7f7f5; color: var(--muted); text-align: center; }
 .mobile-nav a[aria-current="page"] { color: var(--interactive); font-weight: 750; background: #edf1f4; }
 .mobile-nav a:active { transform: scale(.96); }
 .top-actions > a:not(.avatar-link) {
@@ -100,6 +103,11 @@ body { background: #f1f1ef; }
   .messages-shell { grid-template-columns: 1fr; }
   .messages-shell { height: calc(100dvh - 124px); }
   .chat-panel { height: auto; }
+  .messages-shell:not(.has-conversation) .conversation-list { display: block; height: 100%; padding: 12px; border-right: 0; }
+  .messages-shell:not(.has-conversation) .chat-panel { display: none; }
+  .messages-shell.has-conversation .conversation-list { display: none; }
+  .messages-shell.has-conversation .chat-panel { display: flex; height: 100%; }
+  .messages-shell.has-conversation .chat-back { display: inline-flex; align-items: center; min-height: 38px; margin-right: 12px; color: var(--interactive); font-size: .82rem; font-weight: 700; }
   .chat-messages { padding: 12px; }
   .chat-composer { padding: 8px 10px; }
   .profile-cover { height: 170px; }

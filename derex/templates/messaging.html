@@ -3,7 +3,7 @@
 {% block title %}Messages — DEREX{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
-<main class="messages-shell">
+<main class="messages-shell {% if conversation %}has-conversation{% endif %}">
   {% include "components/sidebar.html" %}
   <aside class="conversation-list">
     <div class="messages-heading">
@@ -57,6 +57,7 @@
   <section class="chat-panel">
     {% if conversation %}
     <header class="chat-header">
+      <a class="chat-back" href="{{ url_for('main.messages') }}">Conversations</a>
       <div>
         <span class="status-dot"></span>
         <strong>{{ conversation_labels[conversation.id] }}</strong>
