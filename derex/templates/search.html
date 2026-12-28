@@ -1,12 +1,12 @@
 {% extends "base.html" %}
 {% from "components/avatar.html" import user_avatar %}
-{% block title %}Search — DEREX{% endblock %}
+{% block title %}Search — Friend Hub{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
 <main class="app-shell">
   {% include "components/sidebar.html" %}
   <section class="content-column search-results">
-    <div class="page-heading"><div><p>GLOBAL SEARCH</p><h1>{{ q or 'Discover DEREX' }}</h1></div></div>
+    <div class="page-heading"><div><p>GLOBAL SEARCH</p><h1>{{ q or 'Discover Friend Hub' }}</h1></div></div>
     {% if q %}
     <div class="section-tabs" role="tablist" aria-label="Search result types">
       <button class="active" type="button" data-results-filter="all">All</button>
@@ -37,7 +37,7 @@
     {% endif %}
     {% if not people and not posts and not groups and not listings %}<section class="panel empty-state"><h2>No results for “{{ q }}”</h2><p>Try another name, topic, or category.</p></section>{% endif %}
     {% else %}
-    <section class="panel empty-state"><h2>Search everything on DEREX</h2><p>Find people, posts, groups, pages, and listings.</p></section>
+    <section class="panel empty-state"><h2>Search everything on Friend Hub</h2><p>Find people, posts, groups, pages, and listings.</p></section>
     {% endif %}
   </section>
 </main>

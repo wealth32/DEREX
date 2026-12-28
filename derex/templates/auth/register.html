@@ -1,11 +1,11 @@
 {% extends "base.html" %}
-{% block title %}Create account — DEREX{% endblock %}
+{% block title %}Create account — Friend Hub{% endblock %}
 {% block body %}
 <main class="auth-page register-page">
-  <section class="auth-aside"><a class="brand brand-light" href="/"><span class="brand-mark">D</span><span>DEREX</span></a><div><p class="eyebrow">JOIN DEREX</p><h1>Make meaningful connections.</h1></div></section>
+  <section class="auth-aside"><a class="brand brand-light" href="/"><span class="brand-mark">F</span><span>Friend Hub</span></a><div><p class="eyebrow">JOIN FRIEND HUB</p><h1>Make meaningful connections.</h1></div></section>
   <section class="auth-panel"><form class="auth-form" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="auth-heading"><p>CREATE YOUR ACCOUNT</p><h2>Become part of DEREX</h2></div>
+    <div class="auth-heading"><p>CREATE YOUR ACCOUNT</p><h2>Become part of Friend Hub</h2></div>
     <div class="form-grid">
       <label>Full name<input name="full_name" required></label>
       <label>Username<input name="username" pattern="[a-zA-Z0-9_]+" required></label>

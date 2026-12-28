@@ -177,6 +177,15 @@ class Story(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     expires_at = db.Column(db.DateTime, default=lambda: datetime.utcnow() + timedelta(hours=24))
     author = db.relationship("User")
+    media_blob = db.relationship("StoryMedia", back_populates="story", uselist=False,
+                                 cascade="all, delete-orphan")
+
+
+class StoryMedia(db.Model):
+    story_id = db.Column(db.Integer, db.ForeignKey("story.id"), primary_key=True)
+    content_type = db.Column(db.String(40), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    story = db.relationship("Story", back_populates="media_blob")
 
 
 class Community(db.Model):

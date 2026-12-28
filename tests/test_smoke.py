@@ -5,8 +5,8 @@ import pytest
 from derex import create_app
 from derex.extensions import db, socketio
 from derex.models import (
-    Community, Conversation, FriendRequest, Message, Page, Post, PostMedia,
-    ProfilePhoto, User, UserPreference,
+    Community, Conversation, FriendRequest, Message, Notification, Page, Post,
+    PostMedia, ProfilePhoto, Story, StoryMedia, User, UserPreference,
 )
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
@@ -85,6 +85,7 @@ def test_no_seeded_demo_accounts(app, client):
 def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client):
     create_logged_in_user(app, client, "text_labels")
     feed = client.get("/feed").get_data(as_text=True)
+    assert "Friend Hub" in feed
     for label in ("News Feed", "Messages", "Friends", "Photo / video", "Feeling", "Location"):
         assert label in feed
     for glyph in ("⌂", "◫", "☺", "♡", "↗"):
@@ -204,6 +205,57 @@ def test_video_posts_are_saved_and_served_from_the_database(client, app):
     feed = client.get("/feed").get_data(as_text=True)
     assert f'<video class="post-media" src="/post-media/{post_id}"' in feed
     served = client.get(f"/post-media/{post_id}")
+    assert served.status_code == 200
+    assert served.mimetype == "video/mp4"
+    assert served.data == video_bytes
+
+
+def test_notification_inbox_badge_and_mark_all_read(app, client):
+    user_id = create_logged_in_user(app, client, "notification_member")
+    with app.app_context():
+        db.session.add(Notification(
+            recipient_id=user_id,
+            kind="comment",
+            text="A friend commented on your post",
+            link="/feed",
+        ))
+        db.session.commit()
+
+    page = client.get("/notifications").get_data(as_text=True)
+    assert "A friend commented on your post" in page
+    assert 'aria-label="Notifications, 1 unread"' in page
+    assert "Mark all as read" in page
+    client.post("/notifications/read")
+    with app.app_context():
+        assert Notification.query.filter_by(recipient_id=user_id, is_read=False).count() == 0
+    assert 'aria-label="Notifications, 1 unread"' not in client.get("/feed").get_data(as_text=True)
+
+
+def test_story_video_persists_and_has_a_playable_viewer(client, app):
+    create_logged_in_user(app, client, "story_member")
+    video_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2"
+    response = client.post(
+        "/stories/create",
+        data={
+            "content": "A quick moment",
+            "media": (io.BytesIO(video_bytes), "moment.mp4"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+    with app.app_context():
+        story = Story.query.one()
+        assert story.media_type == "video"
+        story_id = story.id
+        media = db.session.get(StoryMedia, story_id)
+        assert media.content_type == "video/mp4"
+        assert media.data == video_bytes
+    page = client.get("/stories").get_data(as_text=True)
+    assert f'id="story-{story_id}"' in page
+    assert f'data-story-open="story-view-{story_id}"' in page
+    assert f'<video src="/story-media/{story_id}" controls autoplay muted playsinline>' in page
+    assert "expires in 24 hours" in page
+    served = client.get(f"/story-media/{story_id}")
     assert served.status_code == 200
     assert served.mimetype == "video/mp4"
     assert served.data == video_bytes
@@ -523,6 +575,39 @@ def test_socket_chat_delivers_messages_and_typing_to_members(app):
         assert message.content == "Hello in real time"
     first_socket.disconnect()
     second_socket.disconnect()
+
+
+def test_direct_message_creates_notification_for_other_members(app, client):
+    sender_id = create_logged_in_user(app, client, "message_sender")
+    with app.app_context():
+        sender = db.session.get(User, sender_id)
+        recipient = User(
+            full_name="Message Recipient",
+            username="message_recipient",
+            email="message-recipient@example.test",
+            is_verified=True,
+        )
+        recipient.set_password("SecurePass123")
+        conversation = Conversation(members=[sender, recipient])
+        db.session.add_all([recipient, conversation])
+        db.session.commit()
+        conversation_id = conversation.id
+        recipient_id = recipient.id
+
+    socket = socketio.test_client(app, flask_test_client=client)
+    acknowledgement = socket.emit(
+        "message",
+        {"conversation_id": conversation_id, "content": "Hello there"},
+        callback=True,
+    )
+    assert acknowledgement["ok"] is True
+    with app.app_context():
+        notification = Notification.query.filter_by(
+            recipient_id=recipient_id, kind="message"
+        ).one()
+        assert notification.text == "Message_Sender sent you a message"
+        assert notification.link == f"/messages/{conversation_id}"
+    socket.disconnect()
 
 
 def test_health_endpoint_is_public(app, client):

@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% from "components/avatar.html" import user_avatar %}
-{% block title %}Edit profile — DEREX{% endblock %}
+{% block title %}Edit profile — Friend Hub{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
 <main class="app-shell">
@@ -15,7 +15,7 @@
         {{ user_avatar(current_user, "profile-avatar") }}
         <div>
           <strong>Profile photo</strong>
-          <p>Choose an image to update how people see you across DEREX.</p>
+          <p>Choose an image to update how people see you across Friend Hub.</p>
           <label class="button button-secondary" for="avatar-upload">Choose photo</label>
           <input id="avatar-upload" class="visually-hidden" type="file" name="avatar" accept="image/png,image/jpeg,image/gif">
         </div>

@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
+{% block title %}Notifications — Friend Hub{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="content-column notifications-page">
+    <div class="page-heading">
+      <div><p>STAY IN THE LOOP</p><h1>Notifications</h1></div>
+      {% if unread %}
+      <form method="post" action="{{ url_for('main.mark_notifications_read') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button class="button button-secondary" type="submit">Mark all as read</button>
+      </form>
+      {% endif %}
+    </div>
+    <section class="notification-list panel">
+      {% for notification in notifications %}
+      <a class="notification-item {% if not notification.is_read %}unread{% endif %}"
+         href="{{ notification.link or url_for('main.feed') }}">
+        {% if notification.actor %}
+        {{ user_avatar(notification.actor, "notification-avatar") }}
+        {% else %}
+        <span class="notification-avatar notification-fallback">F</span>
+        {% endif %}
+        <span class="notification-copy">
+          <strong>{{ notification.actor.full_name if notification.actor else "Friend Hub" }}</strong>
+          <span>{{ notification.text }}</span>
+          <small>{{ notification.created_at.strftime('%b %d at %I:%M %p') }}</small>
+        </span>
+        {% if not notification.is_read %}<span class="notification-unread-dot" aria-label="Unread"></span>{% endif %}
+      </a>
+      {% else %}
+      <div class="notification-empty">
+        <span class="notification-empty-mark">FH</span>
+        <h2>You're all caught up</h2>
+        <p>Friend requests, reactions, and comments will show up here.</p>
+      </div>
+      {% endfor %}
+    </section>
+  </section>
+</main>
+{% endblock %}

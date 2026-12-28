@@ -2,7 +2,7 @@ from flask import url_for
 from flask_login import current_user
 from flask_socketio import emit, join_room
 from .extensions import socketio, db
-from .models import Conversation, Message
+from .models import Conversation, Message, Notification
 
 
 def authorized_conversation(conversation_id):
@@ -59,6 +59,15 @@ def on_message(data):
         content=content,
     )
     db.session.add(message)
+    for member in conversation.members:
+        if member.id != current_user.id:
+            db.session.add(Notification(
+                recipient_id=member.id,
+                actor_id=current_user.id,
+                kind="message",
+                text=f"{current_user.full_name} sent you a message",
+                link=url_for("main.messages", conversation_id=conversation.id),
+            ))
     db.session.commit()
     payload = {
         "id": message.id,

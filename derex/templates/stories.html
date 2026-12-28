@@ -1,4 +1,84 @@
 {% extends "base.html" %}
 {% from "components/avatar.html" import user_avatar %}
-{% block title %}Stories — DEREX{% endblock %}
-{% block body %}{% include "components/header.html" %}<main class="app-shell">{% include "components/sidebar.html" %}<section class="content-column"><div class="page-heading"><div><p>24-HOUR MOMENTS</p><h1>Stories</h1></div><button class="button button-primary" onclick="document.getElementById('story-form').showModal()">Create story</button></div><div class="story-gallery">{% for story in stories %}<article class="story-view"><div class="story-view-content">{% if story.media %}<img src="/uploads/{{ story.media }}" alt="">{% else %}<div class="text-story"><p>{{ story.content }}</p></div>{% endif %}<div class="story-view-meta">{{ user_avatar(story.author, "story-avatar") }}<strong>{{ story.author.full_name }}</strong></div></div></article>{% endfor %}</div><dialog id="story-form" class="modal"><form method="post" action="{{ url_for('main.create_story') }}" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="modal-head"><h2>Create a story</h2><button type="button" onclick="this.closest('dialog').close()">Close</button></div><label>Caption<textarea name="content"></textarea></label><label>Photo or video<input type="file" name="media" accept="image/*,video/*"></label><button class="button button-primary full">Publish story</button></form></dialog></section></main>{% endblock %}
+{% block title %}Stories — Friend Hub{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="content-column stories-page">
+    <div class="page-heading">
+      <div>
+        <p>REAL MOMENTS, HERE FOR 24 HOURS</p>
+        <h1>Stories</h1>
+      </div>
+      <button class="button button-primary" type="button" onclick="document.getElementById('story-form').showModal()">Create story</button>
+    </div>
+    <div class="stories-intro panel">
+      <span class="stories-intro-mark">24</span>
+      <div><strong>A little moment from your day</strong><p>Photos, videos, and quick thoughts disappear after 24 hours.</p></div>
+    </div>
+    <div class="story-gallery">
+      <a class="story-tile story-create-tile" href="#story-form" onclick="document.getElementById('story-form').showModal(); return false;">
+        {{ user_avatar(current_user, "story-tile-avatar") }}
+        <span class="story-create-plus">+</span>
+        <strong>Add to your story</strong>
+      </a>
+      {% for story in stories %}
+      <button class="story-tile" id="story-{{ story.id }}" type="button" data-story-open="story-view-{{ story.id }}">
+        {% if story.media and story.media_type == "image" %}
+        <img class="story-tile-media" src="{{ url_for('main.story_media', story_id=story.id) }}" alt="">
+        {% else %}
+        <span class="story-tile-gradient"></span>
+        {% endif %}
+        {{ user_avatar(story.author, "story-tile-avatar") }}
+        <span class="story-tile-copy">
+          <strong>{{ story.author.full_name }}</strong>
+          <small>{% if story.media_type == "video" %}Video{% elif story.media_type == "image" %}Photo{% else %}Text story{% endif %} · {{ story.created_at.strftime('%I:%M %p') }}</small>
+        </span>
+        {% if story.media_type == "video" %}<span class="story-play-label">Play video</span>{% elif story.content %}<span class="story-text-preview">{{ story.content }}</span>{% endif %}
+      </button>
+      {% endfor %}
+    </div>
+    {% if not stories %}
+    <section class="story-empty panel">
+      <span class="story-empty-art">24h</span>
+      <h2>Your story starts here</h2>
+      <p>Share a photo, a short video, or a thought with your friends.</p>
+      <button class="button button-primary" type="button" onclick="document.getElementById('story-form').showModal()">Create your first story</button>
+    </section>
+    {% endif %}
+  </section>
+</main>
+{% for story in stories %}
+<dialog class="story-dialog" id="story-view-{{ story.id }}">
+  <article class="story-viewer">
+    <div class="story-progress"><span></span></div>
+    <header class="story-viewer-header">
+      {{ user_avatar(story.author, "story-viewer-avatar") }}
+      <div><strong>{{ story.author.full_name }}</strong><small>Shared {{ story.created_at.strftime('%b %d at %I:%M %p') }} · expires in 24 hours</small></div>
+      <button type="button" data-story-close aria-label="Close story">Close</button>
+    </header>
+    <div class="story-viewer-content">
+      {% if story.media and story.media_type == "video" %}
+      <video src="{{ url_for('main.story_media', story_id=story.id) }}" controls autoplay muted playsinline></video>
+      {% elif story.media and story.media_type == "image" %}
+      <img src="{{ url_for('main.story_media', story_id=story.id) }}" alt="Story by {{ story.author.full_name }}">
+      {% else %}
+      <div class="story-text-view">{{ story.content }}</div>
+      {% endif %}
+      {% if story.content and story.media %}<p class="story-caption">{{ story.content }}</p>{% endif %}
+    </div>
+  </article>
+</dialog>
+{% endfor %}
+<dialog id="story-form" class="modal story-form-dialog">
+  <form method="post" action="{{ url_for('main.create_story') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+    <div class="modal-head"><h2>Create a story</h2><button type="button" onclick="this.closest('dialog').close()">Close</button></div>
+    <label>Caption<textarea name="content" maxlength="500" placeholder="What are you up to?"></textarea></label>
+    <label>Photo or video<input type="file" name="media" accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/x-m4v,video/quicktime,video/webm"></label>
+    <p class="media-guidance">Your story is visible for 24 hours. Images and videos up to 20 MB.</p>
+    <button class="button button-primary full">Share story</button>
+  </form>
+</dialog>
+{% endblock %}

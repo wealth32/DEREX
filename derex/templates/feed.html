@@ -1,15 +1,26 @@
 {% extends "base.html" %}
 {% from "components/avatar.html" import user_avatar %}
-{% block title %}News Feed — DEREX{% endblock %}
+{% block title %}News Feed — Friend Hub{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
 <main class="app-shell">
   {% include "components/sidebar.html" %}
   <section class="feed-column">
     <div class="stories-row">
-      <a class="story-card add-story" href="{{ url_for('main.stories') }}"><strong>Create story</strong></a>
-      {% for user in users[:4] %}
-      <a class="story-card" href="{{ url_for('main.profile', username=user.username) }}"><div class="story-gradient"></div>{{ user_avatar(user, "story-avatar") }}<strong>{{ user.full_name.split()[0] }}</strong></a>
+      <a class="story-card add-story" href="{{ url_for('main.stories') }}">
+        <div class="story-gradient"></div>{{ user_avatar(current_user, "story-avatar") }}
+        <strong>Your story</strong><span>Share a moment</span>
+      </a>
+      {% for story in story_users[:6] %}
+      <a class="story-card" href="{{ url_for('main.stories') }}#story-{{ story.id }}">
+        {% if story.media and story.media_type == "image" %}
+        <img class="story-preview-media" src="{{ url_for('main.story_media', story_id=story.id) }}" alt="">
+        {% else %}
+        <div class="story-gradient"></div>
+        {% endif %}
+        {{ user_avatar(story.author, "story-avatar") }}
+        <strong>{{ story.author.full_name.split()[0] }}</strong>
+        {% if story.media_type == "video" %}<span class="story-video-label">Video story</span>{% endif %}
       {% endfor %}
     </div>
     <form class="composer panel" method="post" action="{{ url_for('main.create_post') }}" enctype="multipart/form-data">

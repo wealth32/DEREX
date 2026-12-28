@@ -113,7 +113,7 @@ def register():
                 db.session.add(user)
                 db.session.commit()
                 login_user(user)
-                flash("Welcome to DEREX.", "success")
+                flash("Welcome to Friend Hub.", "success")
                 return redirect(url_for("main.feed"))
     return render_template("auth/register.html")
 

@@ -7,6 +7,7 @@
   <details class="mobile-more">
     <summary>More</summary>
     <div class="mobile-more-menu">
+      <a href="{{ url_for('main.notifications') }}">Notifications{% if unread %} ({{ unread }}){% endif %}</a>
       <a href="{{ url_for('main.stories') }}">Stories</a>
       <a href="{{ url_for('main.pages') }}">Pages</a>
       <a href="{{ url_for('main.marketplace') }}">Marketplace</a>

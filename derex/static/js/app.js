@@ -59,6 +59,29 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  document.querySelectorAll("[data-story-open]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const dialog = document.getElementById(button.dataset.storyOpen);
+      if (dialog instanceof HTMLDialogElement) dialog.showModal();
+    });
+  });
+  const storyTrigger = document.getElementById(window.location.hash.slice(1));
+  if (storyTrigger?.dataset.storyOpen) {
+    const dialog = document.getElementById(storyTrigger.dataset.storyOpen);
+    if (dialog instanceof HTMLDialogElement) dialog.showModal();
+  }
+  document.querySelectorAll("[data-story-close]").forEach((button) => {
+    button.addEventListener("click", () => button.closest("dialog")?.close());
+  });
+  document.querySelectorAll(".story-dialog").forEach((dialog) => {
+    dialog.addEventListener("close", () => {
+      dialog.querySelectorAll("video").forEach((video) => {
+        video.pause();
+        video.currentTime = 0;
+      });
+    });
+  });
+
   const postMediaInput = document.getElementById("post-media");
   const mediaGuidance = document.getElementById("media-guidance");
   postMediaInput?.addEventListener("change", () => {
@@ -108,7 +131,7 @@ document.addEventListener("DOMContentLoaded", () => {
     button.addEventListener("click", async () => {
       if (button.classList.contains("share-post") && navigator.share) {
         try {
-          await navigator.share({ title: "DEREX post", url: button.dataset.shareUrl });
+          await navigator.share({ title: "Friend Hub post", url: button.dataset.shareUrl });
           button.textContent = "Shared";
           window.setTimeout(() => {
             button.textContent = button.dataset.originalLabel;
@@ -156,7 +179,7 @@ document.addEventListener("DOMContentLoaded", () => {
       row.dataset.messageId = messageId;
 
       const avatar = document.createElement("span");
-      avatar.className = "comment-avatar";
+      avatar.className = "comment-avatar avatar";
       avatar.textContent = message.sender?.charAt(0) || "?";
       if (message.avatar_url) {
         const image = document.createElement("img");

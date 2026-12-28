@@ -1,4 +1,5 @@
 from io import BytesIO
+from datetime import datetime
 import os
 from uuid import uuid4
 from xml.sax.saxutils import escape
@@ -9,7 +10,7 @@ from flask_login import login_required, current_user
 from ..extensions import db
 from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
                       Conversation, Message, Story, Community, Page, Listing,
-                      UserPreference, ProfilePhoto, PostMedia)
+                      UserPreference, ProfilePhoto, PostMedia, StoryMedia)
 
 main_bp = Blueprint("main", __name__)
 ALLOWED = {"png", "jpg", "jpeg", "gif", "mp4", "mov", "webm", "pdf"}
@@ -34,6 +35,19 @@ POST_VIDEO_TYPES = {
     "mov": ("video/quicktime", "ftyp"),
     "webm": ("video/webm", "\x1aE\xdf\xa3"),
 }
+STORY_IMAGE_TYPES = {
+    "png": ("image/png", b"\x89PNG\r\n\x1a\n"),
+    "jpg": ("image/jpeg", b"\xff\xd8\xff"),
+    "jpeg": ("image/jpeg", b"\xff\xd8\xff"),
+    "gif": ("image/gif", (b"GIF87a", b"GIF89a")),
+    "webp": ("image/webp", b"RIFF"),
+}
+STORY_VIDEO_TYPES = {
+    "mp4": ("video/mp4", b"ftyp"),
+    "m4v": ("video/mp4", b"ftyp"),
+    "mov": ("video/quicktime", b"ftyp"),
+    "webm": ("video/webm", b"\x1aE\xdf\xa3"),
+}
 
 
 def save_upload(file):
@@ -45,6 +59,16 @@ def save_upload(file):
     name = f"{uuid4().hex}_{secure_filename(file.filename)}"
     file.save(os.path.join(main_bp.app.config["UPLOAD_FOLDER"], name))
     return name
+
+
+@main_bp.app_context_processor
+def inject_unread_notification_count():
+    unread_count = 0
+    if current_user.is_authenticated:
+        unread_count = Notification.query.filter_by(
+            recipient_id=current_user.id, is_read=False
+        ).count()
+    return {"unread": unread_count}
 
 
 @main_bp.record
@@ -95,6 +119,22 @@ def post_media(post_id):
     abort(404)
 
 
+@main_bp.route("/story-media/<int:story_id>")
+@login_required
+def story_media(story_id):
+    story = db.session.get(Story, story_id)
+    if story is None or not story.media:
+        abort(404)
+    media = db.session.get(StoryMedia, story_id)
+    if media:
+        return send_file(BytesIO(media.data), mimetype=media.content_type, conditional=True)
+    filename = secure_filename(story.media)
+    upload_path = os.path.join(main_bp.app.config["UPLOAD_FOLDER"], filename)
+    if filename == story.media and os.path.isfile(upload_path):
+        return send_from_directory(main_bp.app.config["UPLOAD_FOLDER"], filename)
+    abort(404)
+
+
 @main_bp.route("/feed")
 @login_required
 def feed():
@@ -104,13 +144,35 @@ def feed():
         User.is_verified.is_(True),
         User.is_suspended.is_(False),
     ).limit(6).all()
-    notifications = Notification.query.filter_by(recipient_id=current_user.id).order_by(
-        Notification.created_at.desc()).limit(8).all()
-    unread = sum(not notification.is_read for notification in notifications)
+    active_stories = Story.query.filter(Story.expires_at > datetime.utcnow()).order_by(
+        Story.created_at.desc()).all()
+    story_users = []
+    seen_story_authors = set()
+    for story in active_stories:
+        if story.author_id not in seen_story_authors:
+            story_users.append(story)
+            seen_story_authors.add(story.author_id)
     preferences = UserPreference.query.filter_by(user_id=current_user.id).first()
-    return render_template("feed.html", posts=posts, users=users,
-                           notifications=notifications, unread=unread,
+    return render_template("feed.html", posts=posts, users=users, story_users=story_users,
                            default_audience=preferences.posts_audience if preferences else "Public")
+
+
+@main_bp.route("/notifications")
+@login_required
+def notifications():
+    items = Notification.query.filter_by(recipient_id=current_user.id).order_by(
+        Notification.created_at.desc()).limit(50).all()
+    return render_template("notifications.html", notifications=items)
+
+
+@main_bp.route("/notifications/read", methods=["POST"])
+@login_required
+def mark_notifications_read():
+    Notification.query.filter_by(
+        recipient_id=current_user.id, is_read=False
+    ).update({"is_read": True})
+    db.session.commit()
+    return redirect(url_for("main.notifications"))
 
 
 @main_bp.route("/post", methods=["POST"])
@@ -190,7 +252,9 @@ def react(post_id):
         post = db.session.get(Post, post_id)
         if post and post.author_id != current_user.id:
             db.session.add(Notification(recipient_id=post.author_id, actor_id=current_user.id,
-                                        kind="reaction", text=f"{current_user.full_name} reacted to your post"))
+                                        kind="reaction",
+                                        text=f"{current_user.full_name} reacted to your post",
+                                        link=url_for("main.feed", _anchor=f"post-{post.id}")))
     db.session.commit()
     if request.accept_mimetypes.best == "application/json":
         return jsonify({"ok": True})
@@ -206,7 +270,9 @@ def comment(post_id):
         post = db.session.get(Post, post_id)
         if post and post.author_id != current_user.id:
             db.session.add(Notification(recipient_id=post.author_id, actor_id=current_user.id,
-                                        kind="comment", text=f"{current_user.full_name} commented on your post"))
+                                        kind="comment",
+                                        text=f"{current_user.full_name} commented on your post",
+                                        link=url_for("main.feed", _anchor=f"post-{post.id}")))
         db.session.commit()
     return redirect(url_for("main.feed"))
 
@@ -293,7 +359,9 @@ def send_friend_request(user_id):
     if not existing:
         db.session.add(FriendRequest(sender_id=current_user.id, recipient_id=user_id))
         db.session.add(Notification(recipient_id=user_id, actor_id=current_user.id,
-                                    kind="friend", text=f"{current_user.full_name} sent you a friend request"))
+                                    kind="friend",
+                                    text=f"{current_user.full_name} sent you a friend request",
+                                    link=url_for("main.friends")))
         db.session.commit()
     return redirect(url_for("main.friends"))
 
@@ -309,6 +377,13 @@ def respond_friend_request(request_id, action):
                 req.sender.friends.append(current_user)
             if current_user.friends.filter_by(id=req.sender.id).first() is None:
                 current_user.friends.append(req.sender)
+            db.session.add(Notification(
+                recipient_id=req.sender_id,
+                actor_id=current_user.id,
+                kind="friend_accept",
+                text=f"{current_user.full_name} accepted your friend request",
+                link=url_for("main.friends"),
+            ))
         elif action == "reject":
             req.status = "rejected"
         db.session.commit()
@@ -433,7 +508,7 @@ def send_message(conversation_id):
 @main_bp.route("/stories")
 @login_required
 def stories():
-    active = Story.query.filter(Story.expires_at > __import__("datetime").datetime.utcnow()).order_by(
+    active = Story.query.filter(Story.expires_at > datetime.utcnow()).order_by(
         Story.created_at.desc()).all()
     return render_template("stories.html", stories=active)
 
@@ -442,10 +517,52 @@ def stories():
 @login_required
 def create_story():
     content = (request.form.get("content") or "").strip()
-    media = save_upload(request.files.get("media"))
-    if content or media:
-        db.session.add(Story(author_id=current_user.id, content=content, media=media,
-                             media_type="image" if media else "text"))
+    if len(content) > 500:
+        flash("Story captions must be 500 characters or fewer.", "error")
+        return redirect(url_for("main.stories"))
+    upload = request.files.get("media")
+    media_name = ""
+    media_type = "text"
+    media_data = None
+    content_type = None
+    if upload and upload.filename:
+        extension = upload.filename.rsplit(".", 1)[-1].lower()
+        image_info = STORY_IMAGE_TYPES.get(extension)
+        video_info = STORY_VIDEO_TYPES.get(extension)
+        if not image_info and not video_info:
+            flash("Choose an image or a supported video file for your story.", "error")
+            return redirect(url_for("main.stories"))
+        media_data = upload.stream.read(MAX_POST_MEDIA_BYTES + 1)
+        if len(media_data) > MAX_POST_MEDIA_BYTES:
+            flash("Story media must be 20 MB or smaller.", "error")
+            return redirect(url_for("main.stories"))
+        content_type, signature = image_info or video_info
+        if isinstance(signature, tuple):
+            valid_media = any(media_data.startswith(prefix) for prefix in signature)
+        elif extension == "webp":
+            valid_media = media_data.startswith(signature) and media_data[8:12] == b"WEBP"
+        elif extension == "webm":
+            valid_media = media_data.startswith(signature)
+        elif extension in STORY_VIDEO_TYPES:
+            valid_media = signature in media_data[:32]
+        else:
+            valid_media = media_data.startswith(signature)
+        if not valid_media:
+            flash("That file does not look like a supported image or video.", "error")
+            return redirect(url_for("main.stories"))
+        media_name = secure_filename(upload.filename)
+        media_type = "video" if video_info else "image"
+    if content or media_data:
+        story = Story(author_id=current_user.id, content=content, media=media_name,
+                      media_type=media_type)
+        db.session.add(story)
+        db.session.flush()
+        if media_data is not None and content_type:
+            db.session.add(StoryMedia(
+                story_id=story.id,
+                content_type=content_type,
+                data=media_data,
+            ))
         db.session.commit()
     return redirect(url_for("main.stories"))
 
