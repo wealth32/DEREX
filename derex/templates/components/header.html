@@ -1,7 +1,8 @@
 {% from "components/avatar.html" import user_avatar %}
 <header class="topbar">
   <a class="brand" href="{{ url_for('main.feed') }}" aria-label="Friend Hub home">
-    <span class="brand-mark">F</span><span>Friend Hub</span>
+    <img class="brand-mark" src="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}" alt="">
+    <span>Friend Hub</span>
   </a>
   <form class="global-search" action="{{ url_for('main.search') }}" role="search">
     <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.29-12.79A7.5 7.5 0 0 1 10.5 18Zm0-12.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm9.5 16-5.2-5.2 1.42-1.42 5.2 5.2Z"/></svg>

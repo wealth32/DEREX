@@ -2,7 +2,7 @@
 {% block body %}
 <main class="landing">
   <nav class="landing-nav">
-    <a class="brand brand-light" href="/"><span class="brand-mark">F</span><span>Friend Hub</span></a>
+    <a class="brand brand-light" href="/"><img class="brand-mark" src="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}" alt=""><span>Friend Hub</span></a>
     <div><a href="{{ url_for('auth.login') }}" class="text-link">Sign in</a><a href="{{ url_for('auth.register') }}" class="button button-light">Create account</a></div>
   </nav>
   <section class="landing-hero">
@@ -16,10 +16,9 @@
     <div class="hero-art" aria-label="Friend Hub brings your feed, community, and conversations into one place">
       <div class="brand-stage">
         <div class="stage-caption"><span>FRIEND HUB / SOCIAL</span><span>01 — 03</span></div>
-        <div class="stage-monogram">F<span>.</span></div>
+        <div class="stage-monogram"><img src="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}" alt="Friend Hub logo"></div>
         <div class="stage-baseline"></div>
         <div class="stage-index"><div><span>01</span><strong>YOUR FEED</strong></div><div><span>02</span><strong>YOUR PEOPLE</strong></div><div><span>03</span><strong>YOUR COMMUNITIES</strong></div></div>
-        <span class="stage-coordinate">CONNECT · SHARE · BELONG</span>
       </div>
     </div>
   </section>

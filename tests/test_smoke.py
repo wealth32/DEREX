@@ -82,6 +82,23 @@ def test_no_seeded_demo_accounts(app, client):
     assert "Alex Morgan" not in response.get_data(as_text=True)
 
 
+def test_friend_hub_logo_is_used_and_served_on_public_and_authenticated_pages(app, client):
+    logo_path = "/static/images/friend-hub-logo.jpg"
+    for path in ("/", "/login", "/register"):
+        page = client.get(path).get_data(as_text=True)
+        assert logo_path in page
+        assert 'rel="icon"' in page
+
+    create_logged_in_user(app, client, "logo_member")
+    feed = client.get("/feed").get_data(as_text=True)
+    assert logo_path in feed
+
+    image = client.get(logo_path)
+    assert image.status_code == 200
+    assert image.mimetype == "image/jpeg"
+    assert image.data.startswith(b"\xff\xd8")
+
+
 def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client):
     create_logged_in_user(app, client, "text_labels")
     feed = client.get("/feed").get_data(as_text=True)
