@@ -6,7 +6,7 @@
   {% include "components/sidebar.html" %}
   <section class="feed-column">
     <div class="stories-row">
-      <a class="story-card add-story" href="{{ url_for('main.stories') }}"><span>+</span><strong>Create story</strong></a>
+      <a class="story-card add-story" href="{{ url_for('main.stories') }}"><strong>Create story</strong></a>
       {% for user in users[:4] %}
       <a class="story-card" href="{{ url_for('main.profile', username=user.username) }}"><div class="story-gradient"></div><span class="story-avatar">{{ user.full_name[0] }}</span><strong>{{ user.full_name.split()[0] }}</strong></a>
       {% endfor %}
@@ -15,9 +15,9 @@
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <div class="composer-top"><span class="side-avatar">{{ current_user.full_name[0] }}</span><input name="content" placeholder="What would you like to share, {{ current_user.full_name.split()[0] }}?" autocomplete="off"></div>
       <div class="composer-tools">
-        <label class="tool">⌾ <span>Photo / video</span><input type="file" name="media" accept="image/*,video/*" hidden></label>
-        <label class="tool">☺ <span>Feeling</span><input name="feeling" placeholder="Feeling" hidden></label>
-        <label class="tool">⌖ <span>Location</span><input name="location" placeholder="Location" hidden></label>
+        <label class="tool"><span>Photo / video</span><input type="file" name="media" accept="image/*,video/*" hidden></label>
+        <label class="tool"><span>Feeling</span><input name="feeling" placeholder="Feeling" hidden></label>
+        <label class="tool"><span>Location</span><input name="location" placeholder="Location" hidden></label>
         <select name="audience" class="audience"><option>Public</option><option>Friends</option><option>Only me</option></select>
         <button class="post-button" type="submit">Post</button>
       </div>
@@ -27,17 +27,17 @@
       <header class="post-header">
         <a href="{{ url_for('main.profile', username=post.author.username) }}" class="side-avatar">{{ post.author.full_name[0] }}</a>
         <div class="post-meta"><a href="{{ url_for('main.profile', username=post.author.username) }}"><strong>{{ post.author.full_name }}</strong></a><small>{{ post.created_at.strftime('%b %-d at %-I:%M %p') }} · {{ post.audience }}</small></div>
-        {% if post.author_id == current_user.id %}<form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">•••</button></form>{% else %}<button class="icon-button">•••</button>{% endif %}
+        {% if post.author_id == current_user.id %}<form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">Delete post</button></form>{% else %}<button class="icon-button" aria-label="More post options">More options</button>{% endif %}
       </header>
       {% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}
       {% if post.media %}
         {% if post.media_type == "video" %}<video class="post-media" src="/uploads/{{ post.media }}" controls></video>{% else %}<img class="post-media" src="/uploads/{{ post.media }}" alt="Post media">{% endif %}
       {% endif %}
-      <div class="post-counts"><span>♡ {{ post.reactions.count() }} reactions</span><span>{{ post.comments.count() }} comments</span></div>
+      <div class="post-counts"><span>{{ post.reactions.count() }} reactions</span><span>{{ post.comments.count() }} comments</span></div>
       <div class="post-actions">
-        <form method="post" action="{{ url_for('main.react', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="Like"><button>♡ <span>Like</span></button></form>
-        <button onclick="document.getElementById('comment-{{ post.id }}').focus()">◌ <span>Comment</span></button>
-        <button>↗ <span>Share</span></button>
+        <form method="post" action="{{ url_for('main.react', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="Like"><button>Like</button></form>
+        <button onclick="document.getElementById('comment-{{ post.id }}').focus()">Comment</button>
+        <button>Share</button>
       </div>
       <div class="comments">
         {% for comment in post.comments.limit(3) %}

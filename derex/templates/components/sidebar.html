@@ -4,13 +4,13 @@
     <strong>{{ current_user.full_name }}</strong>
   </a>
   <nav class="side-nav">
-    <a href="{{ url_for('main.feed') }}">⌂ <span>News Feed</span></a>
-    <a href="{{ url_for('main.messages') }}">◫ <span>Messages</span></a>
-    <a href="{{ url_for('main.friends') }}">◎ <span>Friends</span></a>
-    <a href="{{ url_for('main.stories') }}">◉ <span>Stories</span></a>
-    <a href="{{ url_for('main.groups') }}">◇ <span>Groups</span></a>
-    <a href="{{ url_for('main.pages') }}">▦ <span>Pages</span></a>
-    <a href="{{ url_for('main.marketplace') }}">▱ <span>Marketplace</span></a>
+    <a href="{{ url_for('main.feed') }}"><span>News Feed</span></a>
+    <a href="{{ url_for('main.messages') }}"><span>Messages</span></a>
+    <a href="{{ url_for('main.friends') }}"><span>Friends</span></a>
+    <a href="{{ url_for('main.stories') }}"><span>Stories</span></a>
+    <a href="{{ url_for('main.groups') }}"><span>Groups</span></a>
+    <a href="{{ url_for('main.pages') }}"><span>Pages</span></a>
+    <a href="{{ url_for('main.marketplace') }}"><span>Marketplace</span></a>
   </nav>
   <nav class="side-footer">
     {% if current_user.is_admin %}<a href="{{ url_for('admin.dashboard') }}">Admin Centre</a>{% endif %}

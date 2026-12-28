@@ -7,9 +7,9 @@
     <input name="q" placeholder="Search DEREX" value="{{ q|default('') }}">
   </form>
   <nav class="top-actions">
-    <a href="{{ url_for('main.feed') }}" title="Home">⌂</a>
-    <a href="{{ url_for('main.messages') }}" title="Messages">◫</a>
-    <a href="{{ url_for('main.friends') }}" title="Notifications" class="notify-link">♢{% if unread %}<b>{{ unread }}</b>{% endif %}</a>
+    <a href="{{ url_for('main.feed') }}" title="Home">Home</a>
+    <a href="{{ url_for('main.messages') }}" title="Messages">Messages</a>
+    <a href="{{ url_for('main.friends') }}" title="Friends and notifications" class="notify-link">Friends{% if unread %}<b>{{ unread }}</b>{% endif %}</a>
     <a href="{{ url_for('main.profile') }}" class="avatar-link" title="Profile">{{ current_user.full_name[0] }}</a>
   </nav>
 </header>

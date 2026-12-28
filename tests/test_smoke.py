@@ -77,6 +77,23 @@ def test_no_seeded_demo_accounts(app, client):
     assert "Alex Morgan" not in response.get_data(as_text=True)
 
 
+def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client):
+    create_logged_in_user(app, client, "text_labels")
+    feed = client.get("/feed").get_data(as_text=True)
+    for label in ("News Feed", "Messages", "Friends", "Photo / video", "Feeling", "Location"):
+        assert label in feed
+    for glyph in ("⌂", "◫", "☺", "♡", "↗"):
+        assert glyph not in feed
+
+    response = client.post("/conversation/self")
+    conversation_id = int(response.headers["Location"].rsplit("/", 1)[1])
+    messages = client.get(f"/messages/{conversation_id}").get_data(as_text=True)
+    assert "Open saved messages" in messages
+    assert "Conversation options" in messages
+    assert "Saved messages" in messages
+    assert "✎" not in messages
+
+
 def test_registration_completes_without_phone_or_otp(client, app):
     response = register_account(client)
     assert response.status_code == 302

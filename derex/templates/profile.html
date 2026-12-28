@@ -12,7 +12,7 @@
     </header>
     <nav class="profile-tabs"><a class="active">Posts</a><a>About</a><a>Friends</a><a>Photos</a><a>Videos</a></nav>
     <div class="profile-grid">
-      <aside class="profile-about panel"><h3>About</h3><p>{{ profile.bio or "No bio added yet." }}</p>{% if profile.location %}<p>⌖ {{ profile.location }}</p>{% endif %}{% if profile.website %}<p>↗ {{ profile.website }}</p>{% endif %}</aside>
+      <aside class="profile-about panel"><h3>About</h3><p>{{ profile.bio or "No bio added yet." }}</p>{% if profile.location %}<p>Location: {{ profile.location }}</p>{% endif %}{% if profile.website %}<p>Website: {{ profile.website }}</p>{% endif %}</aside>
       <section class="profile-posts">
         {% for post in posts %}
         <article class="post panel"><header class="post-header"><span class="side-avatar">{{ profile.full_name[0] }}</span><div class="post-meta"><strong>{{ profile.full_name }}</strong><small>{{ post.created_at.strftime('%b %-d') }} · {{ post.audience }}</small></div></header>{% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}{% if post.media %}<img class="post-media" src="/uploads/{{ post.media }}" alt="">{% endif %}</article>
