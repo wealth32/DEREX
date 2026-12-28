@@ -1,0 +1,9 @@
+{% macro user_avatar(user, class_name="side-avatar") -%}
+<span class="{{ class_name }} avatar" role="img" aria-label="{{ user.full_name }} profile picture">
+  {% if user.avatar %}
+    <img class="avatar-photo" src="{{ url_for('main.uploaded_file', filename=user.avatar) }}" alt="" loading="lazy">
+  {% else %}
+    {{ user.full_name[:1] }}
+  {% endif %}
+</span>
+{%- endmacro %}

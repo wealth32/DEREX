@@ -1,3 +1,33 @@
 {% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
 {% block title %}Edit profile — DEREX{% endblock %}
-{% block body %}{% include "components/header.html" %}<main class="app-shell"><aside class="left-sidebar">{% include "components/sidebar.html" %}</aside><section class="content-column"><div class="page-heading"><div><p>YOUR PROFILE</p><h1>Edit details</h1></div></div><form class="panel form-panel" method="post" enctype="multipart/form-data"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><div class="form-grid"><label>Full name<input name="full_name" value="{{ current_user.full_name }}"></label><label>Location<input name="location" value="{{ current_user.location }}"></label><label>Website<input name="website" value="{{ current_user.website }}"></label><label>Profile photo<input type="file" name="avatar" accept="image/*"></label><label class="span-2">Bio<textarea name="bio">{{ current_user.bio }}</textarea></label></div><button class="button button-primary">Save changes</button></form></section></main>{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  <aside class="left-sidebar">{% include "components/sidebar.html" %}</aside>
+  <section class="content-column">
+    <div class="page-heading">
+      <div><p>YOUR PROFILE</p><h1>Edit details</h1></div>
+    </div>
+    <form class="panel form-panel" method="post" enctype="multipart/form-data">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="avatar-editor">
+        {{ user_avatar(current_user, "profile-avatar") }}
+        <div>
+          <strong>Profile photo</strong>
+          <p>Choose an image to update how people see you across DEREX.</p>
+          <label class="button button-secondary" for="avatar-upload">Choose photo</label>
+          <input id="avatar-upload" class="visually-hidden" type="file" name="avatar" accept="image/png,image/jpeg,image/gif">
+        </div>
+      </div>
+      <div class="form-grid">
+        <label>Full name<input name="full_name" value="{{ current_user.full_name }}" required maxlength="120"></label>
+        <label>Location<input name="location" value="{{ current_user.location }}"></label>
+        <label>Website<input name="website" value="{{ current_user.website }}"></label>
+        <label class="span-2">Bio<textarea name="bio" maxlength="500">{{ current_user.bio }}</textarea></label>
+      </div>
+      <button class="button button-primary" type="submit">Save changes</button>
+    </form>
+  </section>
+</main>
+{% endblock %}

@@ -5,7 +5,8 @@ from flask import Blueprint, abort, render_template, request, redirect, url_for,
 from flask_login import login_required, current_user
 from ..extensions import db
 from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
-                      Conversation, Message, Story, Community, Page, Listing)
+                      Conversation, Message, Story, Community, Page, Listing,
+                      UserPreference)
 
 main_bp = Blueprint("main", __name__)
 ALLOWED = {"png", "jpg", "jpeg", "gif", "mp4", "mov", "webm", "pdf"}
@@ -44,8 +45,10 @@ def feed():
     notifications = Notification.query.filter_by(recipient_id=current_user.id).order_by(
         Notification.created_at.desc()).limit(8).all()
     unread = sum(not notification.is_read for notification in notifications)
+    preferences = UserPreference.query.filter_by(user_id=current_user.id).first()
     return render_template("feed.html", posts=posts, users=users,
-                           notifications=notifications, unread=unread)
+                           notifications=notifications, unread=unread,
+                           default_audience=preferences.posts_audience if preferences else "Public")
 
 
 @main_bp.route("/post", methods=["POST"])
@@ -341,6 +344,28 @@ def create_group():
     return redirect(url_for("main.groups"))
 
 
+@main_bp.route("/groups/<int:community_id>/membership", methods=["POST"])
+@login_required
+def toggle_group_membership(community_id):
+    community = db.session.get(Community, community_id)
+    if community is None:
+        abort(404)
+    if community.owner_id == current_user.id:
+        flash("You manage this group.", "success")
+    elif community.privacy != "Public":
+        flash("Private groups require an invitation.", "error")
+    else:
+        membership = community.members.filter_by(id=current_user.id).first()
+        if membership:
+            community.members.remove(current_user)
+            flash("You left the group.", "success")
+        else:
+            community.members.append(current_user)
+            flash("You joined the group.", "success")
+        db.session.commit()
+    return redirect(url_for("main.groups"))
+
+
 @main_bp.route("/pages")
 @login_required
 def pages():
@@ -356,6 +381,25 @@ def create_page():
         db.session.add(Page(name=name, description=request.form.get("description", ""),
                             owner_id=current_user.id))
         db.session.commit()
+    return redirect(url_for("main.pages"))
+
+
+@main_bp.route("/pages/<int:page_id>/follow", methods=["POST"])
+@login_required
+def toggle_page_follow(page_id):
+    page = db.session.get(Page, page_id)
+    if page is None:
+        abort(404)
+    if page.owner_id == current_user.id:
+        flash("You manage this page.", "success")
+    elif page.followers.filter_by(id=current_user.id).first():
+        page.followers.remove(current_user)
+        db.session.commit()
+        flash("You unfollowed the page.", "success")
+    else:
+        page.followers.append(current_user)
+        db.session.commit()
+        flash("You are now following the page.", "success")
     return redirect(url_for("main.pages"))
 
 
@@ -408,10 +452,24 @@ def search():
 @main_bp.route("/settings", methods=["GET", "POST"])
 @login_required
 def settings():
+    preferences = UserPreference.query.filter_by(user_id=current_user.id).first()
     if request.method == "POST":
         action = request.form.get("action")
         if action == "privacy":
-            flash("Privacy preferences saved.", "success")
+            audience = request.form.get("posts_audience", "")
+            requests = request.form.get("friend_requests", "")
+            if audience not in {"Public", "Friends", "Only me"} or requests not in {
+                "Everyone", "Friends of friends"
+            }:
+                flash("Choose valid privacy options.", "error")
+            else:
+                if preferences is None:
+                    preferences = UserPreference(user_id=current_user.id)
+                    db.session.add(preferences)
+                preferences.posts_audience = audience
+                preferences.friend_requests = requests
+                db.session.commit()
+                flash("Privacy preferences saved.", "success")
         elif action == "password":
             old = request.form.get("old_password", "")
             new = request.form.get("new_password", "")
@@ -421,4 +479,7 @@ def settings():
                 flash("Password updated.", "success")
             else:
                 flash("Current password or new password is invalid.", "error")
-    return render_template("settings.html")
+        else:
+            flash("Choose a settings section to update.", "error")
+        preferences = UserPreference.query.filter_by(user_id=current_user.id).first()
+    return render_template("settings.html", preferences=preferences)

@@ -1,0 +1,16 @@
+<nav class="mobile-nav" aria-label="Mobile navigation">
+  <a href="{{ url_for('main.feed') }}" {% if request.endpoint == 'main.feed' %}aria-current="page"{% endif %}>Feed</a>
+  <a href="{{ url_for('main.friends') }}" {% if request.endpoint == 'main.friends' %}aria-current="page"{% endif %}>Friends</a>
+  <a href="{{ url_for('main.messages') }}" {% if request.endpoint == 'main.messages' %}aria-current="page"{% endif %}>Messages</a>
+  <a href="{{ url_for('main.groups') }}" {% if request.endpoint == 'main.groups' %}aria-current="page"{% endif %}>Groups</a>
+  <a href="{{ url_for('main.profile') }}" {% if request.endpoint == 'main.profile' %}aria-current="page"{% endif %}>Profile</a>
+  <details class="mobile-more">
+    <summary>More</summary>
+    <div class="mobile-more-menu">
+      <a href="{{ url_for('main.stories') }}">Stories</a>
+      <a href="{{ url_for('main.pages') }}">Pages</a>
+      <a href="{{ url_for('main.marketplace') }}">Marketplace</a>
+      <a href="{{ url_for('main.settings') }}">Settings</a>
+    </div>
+  </details>
+</nav>

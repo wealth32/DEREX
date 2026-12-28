@@ -1,3 +1,4 @@
+{% from "components/avatar.html" import user_avatar %}
 <header class="topbar">
   <a class="brand" href="{{ url_for('main.feed') }}" aria-label="DEREX home">
     <span class="brand-mark">D</span><span>DEREX</span>
@@ -10,6 +11,6 @@
     <a href="{{ url_for('main.feed') }}" title="Home">Home</a>
     <a href="{{ url_for('main.messages') }}" title="Messages">Messages</a>
     <a href="{{ url_for('main.friends') }}" title="Friends and notifications" class="notify-link">Friends{% if unread %}<b>{{ unread }}</b>{% endif %}</a>
-    <a href="{{ url_for('main.profile') }}" class="avatar-link" title="Profile">{{ current_user.full_name[0] }}</a>
+    <a href="{{ url_for('main.profile') }}" class="avatar-link" title="Profile">{{ user_avatar(current_user, "avatar-face") }}</a>
   </nav>
 </header>

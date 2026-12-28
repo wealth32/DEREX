@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
 {% block title %}News Feed — DEREX{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
@@ -8,26 +9,33 @@
     <div class="stories-row">
       <a class="story-card add-story" href="{{ url_for('main.stories') }}"><strong>Create story</strong></a>
       {% for user in users[:4] %}
-      <a class="story-card" href="{{ url_for('main.profile', username=user.username) }}"><div class="story-gradient"></div><span class="story-avatar">{{ user.full_name[0] }}</span><strong>{{ user.full_name.split()[0] }}</strong></a>
+      <a class="story-card" href="{{ url_for('main.profile', username=user.username) }}"><div class="story-gradient"></div>{{ user_avatar(user, "story-avatar") }}<strong>{{ user.full_name.split()[0] }}</strong></a>
       {% endfor %}
     </div>
     <form class="composer panel" method="post" action="{{ url_for('main.create_post') }}" enctype="multipart/form-data">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-      <div class="composer-top"><span class="side-avatar">{{ current_user.full_name[0] }}</span><input name="content" placeholder="What would you like to share, {{ current_user.full_name.split()[0] }}?" autocomplete="off"></div>
+      <div class="composer-top">{{ user_avatar(current_user) }}<input name="content" placeholder="What would you like to share, {{ current_user.full_name.split()[0] }}?" autocomplete="off"></div>
       <div class="composer-tools">
-        <label class="tool"><span>Photo / video</span><input type="file" name="media" accept="image/*,video/*" hidden></label>
-        <label class="tool"><span>Feeling</span><input name="feeling" placeholder="Feeling" hidden></label>
-        <label class="tool"><span>Location</span><input name="location" placeholder="Location" hidden></label>
-        <select name="audience" class="audience"><option>Public</option><option>Friends</option><option>Only me</option></select>
+        <label class="tool" for="post-media">Photo / video</label>
+        <input id="post-media" class="visually-hidden" type="file" name="media" accept="image/*,video/*">
+        <button class="tool composer-toggle" type="button" aria-expanded="false" data-composer-field="feeling">Feeling</button>
+        <input class="composer-extra" data-composer-input="feeling" name="feeling" placeholder="Add a feeling" hidden>
+        <button class="tool composer-toggle" type="button" aria-expanded="false" data-composer-field="location">Location</button>
+        <input class="composer-extra" data-composer-input="location" name="location" placeholder="Add a location" hidden>
+        <select name="audience" class="audience" aria-label="Post audience">
+          {% for option in ("Public", "Friends", "Only me") %}
+          <option value="{{ option }}" {% if default_audience == option %}selected{% endif %}>{{ option }}</option>
+          {% endfor %}
+        </select>
         <button class="post-button" type="submit">Post</button>
       </div>
     </form>
     {% for post in posts %}
     <article class="post panel" id="post-{{ post.id }}">
       <header class="post-header">
-        <a href="{{ url_for('main.profile', username=post.author.username) }}" class="side-avatar">{{ post.author.full_name[0] }}</a>
-        <div class="post-meta"><a href="{{ url_for('main.profile', username=post.author.username) }}"><strong>{{ post.author.full_name }}</strong></a><small>{{ post.created_at.strftime('%b %-d at %-I:%M %p') }} · {{ post.audience }}</small></div>
-        {% if post.author_id == current_user.id %}<form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">Delete post</button></form>{% else %}<button class="icon-button" aria-label="More post options">More options</button>{% endif %}
+        <a href="{{ url_for('main.profile', username=post.author.username) }}" class="post-author-avatar">{{ user_avatar(post.author) }}</a>
+        <div class="post-meta"><a href="{{ url_for('main.profile', username=post.author.username) }}"><strong>{{ post.author.full_name }}</strong></a><small>{{ post.created_at.strftime('%b') }} {{ post.created_at.day }} at {{ post.created_at.strftime('%I:%M %p') }} · {{ post.audience }}</small></div>
+        {% if post.author_id == current_user.id %}<form method="post" action="{{ url_for('main.delete_post', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="icon-button" title="Delete post">Delete post</button></form>{% else %}<button type="button" class="icon-button copy-post-link" data-share-url="{{ request.host_url }}#post-{{ post.id }}">Copy post link</button>{% endif %}
       </header>
       {% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}
       {% if post.media %}
@@ -37,13 +45,13 @@
       <div class="post-actions">
         <form method="post" action="{{ url_for('main.react', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="Like"><button>Like</button></form>
         <button onclick="document.getElementById('comment-{{ post.id }}').focus()">Comment</button>
-        <button>Share</button>
+        <button type="button" class="share-post" data-share-url="{{ request.host_url }}#post-{{ post.id }}">Share</button>
       </div>
       <div class="comments">
         {% for comment in post.comments.limit(3) %}
-        <div class="comment"><span class="comment-avatar">{{ comment.user.full_name[0] }}</span><div><strong>{{ comment.user.full_name }}</strong><p>{{ comment.content }}</p></div></div>
+        <div class="comment">{{ user_avatar(comment.user, "comment-avatar") }}<div><strong>{{ comment.user.full_name }}</strong><p>{{ comment.content }}</p></div></div>
         {% endfor %}
-        <form class="comment-form" method="post" action="{{ url_for('main.comment', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><span class="comment-avatar">{{ current_user.full_name[0] }}</span><input id="comment-{{ post.id }}" name="content" placeholder="Write a comment…" required></form>
+        <form class="comment-form" method="post" action="{{ url_for('main.comment', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">{{ user_avatar(current_user, "comment-avatar") }}<input id="comment-{{ post.id }}" name="content" placeholder="Write a comment…" required></form>
       </div>
     </article>
     {% else %}
@@ -52,7 +60,7 @@
   </section>
   <aside class="right-sidebar">
     <section><div class="section-title"><h3>People you may know</h3></div>
-      {% for user in users[:4] %}<div class="suggestion"><span class="side-avatar">{{ user.full_name[0] }}</span><div><strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></div><form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Connect</button></form></div>{% else %}<p class="muted-copy">Verified members will appear here as they join.</p>{% endfor %}
+      {% for user in users[:4] %}<div class="suggestion">{{ user_avatar(user) }}<div><strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></div><form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Connect</button></form></div>{% else %}<p class="muted-copy">Verified members will appear here as they join.</p>{% endfor %}
     </section>
   </aside>
 </main>

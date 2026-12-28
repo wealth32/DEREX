@@ -1,3 +1,45 @@
 {% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
 {% block title %}Friends — DEREX{% endblock %}
-{% block body %}{% include "components/header.html" %}<main class="app-shell">{% include "components/sidebar.html" %}<section class="content-column"><div class="page-heading"><div><p>YOUR NETWORK</p><h1>Friends</h1></div></div><div class="section-tabs"><button class="active">Requests {{ incoming|length }}</button><button>People you may know</button></div>{% if incoming %}<div class="card-grid">{% for req in incoming %}<article class="person-card panel"><div class="person-avatar">{{ req.sender.full_name[0] }}</div><h3>{{ req.sender.full_name }}</h3><p>@{{ req.sender.username }}</p><form method="post" action="{{ url_for('main.respond_friend_request', request_id=req.id, action='accept') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary full">Confirm</button></form><form method="post" action="{{ url_for('main.respond_friend_request', request_id=req.id, action='reject') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary full">Decline</button></form></article>{% endfor %}</div>{% endif %}<h2 class="subheading">People you may know</h2><div class="card-grid">{% for user in suggestions %}<article class="person-card panel"><div class="person-avatar">{{ user.full_name[0] }}</div><h3>{{ user.full_name }}</h3><p>@{{ user.username }}</p><form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary full">Add friend</button></form></article>{% endfor %}</div></section></main>{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="content-column">
+    <div class="page-heading"><div><p>YOUR NETWORK</p><h1>Friends</h1></div></div>
+    <div class="section-tabs" role="tablist" aria-label="Friends">
+      <button class="active" type="button" role="tab" aria-selected="true" data-view-target="friend-requests">Requests {{ incoming|length }}</button>
+      <button type="button" role="tab" aria-selected="false" data-view-target="friend-suggestions">People you may know</button>
+    </div>
+    <section id="friend-requests" class="tab-view">
+      {% if incoming %}
+      <div class="card-grid">
+        {% for req in incoming %}
+        <article class="person-card panel">
+          {{ user_avatar(req.sender, "person-avatar") }}
+          <h3>{{ req.sender.full_name }}</h3><p>@{{ req.sender.username }}</p>
+          <form method="post" action="{{ url_for('main.respond_friend_request', request_id=req.id, action='accept') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary full">Confirm</button></form>
+          <form method="post" action="{{ url_for('main.respond_friend_request', request_id=req.id, action='reject') }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary full">Decline</button></form>
+        </article>
+        {% endfor %}
+      </div>
+      {% else %}
+      <section class="panel empty-state"><h2>No requests right now</h2><p>Friend requests will appear here.</p></section>
+      {% endif %}
+    </section>
+    <section id="friend-suggestions" class="tab-view" hidden>
+      <div class="card-grid">
+        {% for user in suggestions %}
+        <article class="person-card panel">
+          {{ user_avatar(user, "person-avatar") }}
+          <h3>{{ user.full_name }}</h3><p>@{{ user.username }}</p>
+          <form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-secondary full">Add friend</button></form>
+        </article>
+        {% else %}
+        <section class="panel empty-state"><h2>No suggestions yet</h2><p>New members will appear here.</p></section>
+        {% endfor %}
+      </div>
+    </section>
+  </section>
+</main>
+{% endblock %}

@@ -1,21 +1,22 @@
 {% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
 {% block title %}{{ profile.full_name }} — DEREX{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
 <main class="app-shell profile-shell">
   {% include "components/sidebar.html" %}
   <section class="profile-column">
-    <div class="profile-cover"><div class="cover-pattern"></div></div>
+    <div class="profile-cover"><div class="cover-pattern">{% if profile.cover %}<img class="cover-photo" src="{{ url_for('main.uploaded_file', filename=profile.cover) }}" alt="Profile cover">{% endif %}</div></div>
     <header class="profile-head panel">
-      <div class="profile-avatar">{{ profile.full_name[0] }}</div><div class="profile-title"><h1>{{ profile.full_name }}</h1><p>@{{ profile.username }} · {{ profile.friends.count() }} friends</p></div>
+      {{ user_avatar(profile, "profile-avatar") }}<div class="profile-title"><h1>{{ profile.full_name }}</h1><p>@{{ profile.username }} · {{ profile.friends.count() }} friends</p></div>
       {% if profile.id == current_user.id %}<a class="button button-secondary" href="{{ url_for('main.edit_profile') }}">Edit profile</a>{% else %}<form method="post" action="{{ url_for('main.send_friend_request', user_id=profile.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button class="button button-primary">Add friend</button></form>{% endif %}
     </header>
-    <nav class="profile-tabs"><a class="active">Posts</a><a>About</a><a>Friends</a><a>Photos</a><a>Videos</a></nav>
+    <nav class="profile-tabs"><a class="active" href="#posts">Posts</a><a href="#about">About</a></nav>
     <div class="profile-grid">
-      <aside class="profile-about panel"><h3>About</h3><p>{{ profile.bio or "No bio added yet." }}</p>{% if profile.location %}<p>Location: {{ profile.location }}</p>{% endif %}{% if profile.website %}<p>Website: {{ profile.website }}</p>{% endif %}</aside>
-      <section class="profile-posts">
+      <aside id="about" class="profile-about panel"><h3>About</h3><p>{{ profile.bio or "No bio added yet." }}</p>{% if profile.location %}<p>Location: {{ profile.location }}</p>{% endif %}{% if profile.website %}<p>Website: {{ profile.website }}</p>{% endif %}</aside>
+      <section id="posts" class="profile-posts">
         {% for post in posts %}
-        <article class="post panel"><header class="post-header"><span class="side-avatar">{{ profile.full_name[0] }}</span><div class="post-meta"><strong>{{ profile.full_name }}</strong><small>{{ post.created_at.strftime('%b %-d') }} · {{ post.audience }}</small></div></header>{% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}{% if post.media %}<img class="post-media" src="/uploads/{{ post.media }}" alt="">{% endif %}</article>
+        <article class="post panel"><header class="post-header">{{ user_avatar(profile) }}<div class="post-meta"><strong>{{ profile.full_name }}</strong><small>{{ post.created_at.strftime('%b') }} {{ post.created_at.day }} · {{ post.audience }}</small></div></header>{% if post.content %}<p class="post-copy">{{ post.content }}</p>{% endif %}{% if post.media %}<img class="post-media" src="/uploads/{{ post.media }}" alt="">{% endif %}</article>
         {% else %}<section class="panel empty-state"><h3>No posts yet</h3></section>{% endfor %}
       </section>
     </div>

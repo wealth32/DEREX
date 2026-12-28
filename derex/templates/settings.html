@@ -1,3 +1,53 @@
 {% extends "base.html" %}
 {% block title %}Settings — DEREX{% endblock %}
-{% block body %}{% include "components/header.html" %}<main class="app-shell">{% include "components/sidebar.html" %}<section class="content-column"><div class="page-heading"><div><p>ACCOUNT CONTROL</p><h1>Settings & privacy</h1></div></div><div class="settings-layout"><nav class="settings-nav"><button class="active">Account</button><button>Privacy</button><button>Password</button><button>Notifications</button><button>Blocked accounts</button><button>Sessions</button></nav><div class="settings-content"><form class="panel form-panel" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="password"><h2>Password</h2><label>Current password<input type="password" name="old_password" required></label><label>New password<input type="password" name="new_password" minlength="8" required></label><button class="button button-primary">Update password</button></form><form class="panel form-panel" method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="action" value="privacy"><h2>Privacy</h2><label>Who can see your posts<select><option>Friends</option><option>Public</option><option>Only me</option></select></label><label>Friend requests<select><option>Everyone</option><option>Friends of friends</option></select></label><button class="button button-primary">Save privacy</button></form></div></div></section></main>{% endblock %}
+{% block body %}
+{% include "components/header.html" %}
+<main class="app-shell">
+  {% include "components/sidebar.html" %}
+  <section class="content-column">
+    <div class="page-heading"><div><p>ACCOUNT CONTROL</p><h1>Settings & privacy</h1></div></div>
+    <div class="settings-layout">
+      <nav class="settings-nav section-tabs" role="tablist" aria-label="Settings">
+        <button class="active" type="button" role="tab" aria-selected="true" data-view-target="settings-account">Account</button>
+        <button type="button" role="tab" aria-selected="false" data-view-target="settings-privacy">Privacy</button>
+      </nav>
+      <div class="settings-content">
+        <section id="settings-account" class="tab-view">
+          <form class="panel form-panel" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="password">
+            <h2>Password</h2>
+            <label>Current password<input type="password" name="old_password" autocomplete="current-password" required></label>
+            <label>New password<input type="password" name="new_password" minlength="8" autocomplete="new-password" required></label>
+            <button class="button button-primary" type="submit">Update password</button>
+          </form>
+        </section>
+        <section id="settings-privacy" class="tab-view" hidden>
+          <form class="panel form-panel" method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="action" value="privacy">
+            <h2>Privacy</h2>
+            <label>Default audience for new posts
+              <select name="posts_audience">
+                {% set audience = preferences.posts_audience if preferences else "Public" %}
+                {% for option in ("Public", "Friends", "Only me") %}
+                <option value="{{ option }}" {% if audience == option %}selected{% endif %}>{{ option }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <label>Friend requests
+              <select name="friend_requests">
+                {% set request_policy = preferences.friend_requests if preferences else "Everyone" %}
+                {% for option in ("Everyone", "Friends of friends") %}
+                <option value="{{ option }}" {% if request_policy == option %}selected{% endif %}>{{ option }}</option>
+                {% endfor %}
+              </select>
+            </label>
+            <button class="button button-primary" type="submit">Save privacy</button>
+          </form>
+        </section>
+      </div>
+    </div>
+  </section>
+</main>
+{% endblock %}

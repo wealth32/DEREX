@@ -1,4 +1,102 @@
 document.addEventListener("DOMContentLoaded", () => {
+  const avatarInput = document.getElementById("avatar-upload");
+  const avatarPreview = document.querySelector(".avatar-editor .avatar");
+  let previewUrl = "";
+
+  avatarInput?.addEventListener("change", () => {
+    const file = avatarInput.files?.[0];
+    if (!file || !avatarPreview) return;
+    if (previewUrl) URL.revokeObjectURL(previewUrl);
+    previewUrl = URL.createObjectURL(file);
+    let image = avatarPreview.querySelector(".avatar-photo");
+    if (!image) {
+      image = document.createElement("img");
+      image.className = "avatar-photo";
+      image.alt = "";
+      avatarPreview.append(image);
+    }
+    image.src = previewUrl;
+  });
+
+  document.querySelectorAll("[data-composer-field]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const field = document.querySelector(
+        `[data-composer-input="${button.dataset.composerField}"]`,
+      );
+      if (!field) return;
+      field.hidden = !field.hidden;
+      button.setAttribute("aria-expanded", String(!field.hidden));
+      if (!field.hidden) field.focus();
+    });
+  });
+
+  document.querySelectorAll("[data-view-target]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const views = button.closest("main")?.querySelectorAll(".tab-view") || [];
+      views.forEach((view) => {
+        view.hidden = view.id !== button.dataset.viewTarget;
+      });
+      button.parentElement.querySelectorAll("[data-view-target]").forEach((tab) => {
+        const selected = tab === button;
+        tab.classList.toggle("active", selected);
+        tab.setAttribute("aria-selected", String(selected));
+      });
+    });
+  });
+
+  document.querySelectorAll("[data-results-filter]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const selectedCategory = button.dataset.resultsFilter;
+      document.querySelectorAll("[data-results-category]").forEach((section) => {
+        section.hidden = selectedCategory !== "all"
+          && section.dataset.resultsCategory !== selectedCategory;
+      });
+      button.parentElement.querySelectorAll("[data-results-filter]").forEach((tab) => {
+        const selected = tab === button;
+        tab.classList.toggle("active", selected);
+        tab.setAttribute("aria-selected", String(selected));
+      });
+    });
+  });
+
+  async function copyPostLink(button) {
+    const url = button.dataset.shareUrl;
+    if (!url) return;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(url);
+      } else {
+        window.prompt("Copy this post link", url);
+      }
+      button.textContent = "Link copied";
+    } catch (error) {
+      if (error.name !== "AbortError") button.textContent = "Could not copy link";
+      return;
+    }
+    window.setTimeout(() => {
+      button.textContent = button.dataset.originalLabel;
+    }, 1800);
+  }
+
+  document.querySelectorAll(".copy-post-link, .share-post").forEach((button) => {
+    button.dataset.originalLabel = button.textContent.trim();
+    button.addEventListener("click", async () => {
+      if (button.classList.contains("share-post") && navigator.share) {
+        try {
+          await navigator.share({ title: "DEREX post", url: button.dataset.shareUrl });
+          button.textContent = "Shared";
+          window.setTimeout(() => {
+            button.textContent = button.dataset.originalLabel;
+          }, 1800);
+          return;
+        } catch (error) {
+          if (error.name === "AbortError") return;
+        }
+      }
+      await copyPostLink(button);
+    });
+  });
+
   document.querySelectorAll(".password-toggle").forEach((button) => {
     button.addEventListener("click", () => {
       const input = button.parentElement.querySelector("input");
@@ -35,6 +133,13 @@ document.addEventListener("DOMContentLoaded", () => {
       const avatar = document.createElement("span");
       avatar.className = "comment-avatar";
       avatar.textContent = message.sender?.charAt(0) || "?";
+      if (message.avatar_url) {
+        const image = document.createElement("img");
+        image.className = "avatar-photo";
+        image.src = message.avatar_url;
+        image.alt = "";
+        avatar.append(image);
+      }
       const details = document.createElement("div");
       const sender = document.createElement("strong");
       sender.textContent = message.sender || "Member";

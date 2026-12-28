@@ -11,6 +11,9 @@
 </head>
 <body>
   {% block body %}{% endblock %}
+  {% if current_user.is_authenticated %}
+    {% include "components/mobile_nav.html" %}
+  {% endif %}
   {% with messages = get_flashed_messages(with_categories=true) %}
     {% if messages %}
     <div class="toast-stack" aria-live="polite">

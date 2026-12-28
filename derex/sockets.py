@@ -1,3 +1,4 @@
+from flask import url_for
 from flask_login import current_user
 from flask_socketio import emit, join_room
 from .extensions import socketio, db
@@ -64,6 +65,10 @@ def on_message(data):
         "content": content,
         "sender": current_user.full_name,
         "sender_id": current_user.id,
+        "avatar_url": (
+            url_for("main.uploaded_file", filename=current_user.avatar)
+            if current_user.avatar else ""
+        ),
         "created_at": message.created_at.isoformat(),
     }
     emit("message", payload, room=str(conversation.id))

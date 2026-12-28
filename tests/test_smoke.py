@@ -1,8 +1,10 @@
+import io
+
 import pytest
 
 from derex import create_app
 from derex.extensions import db, socketio
-from derex.models import Conversation, Message, User
+from derex.models import Community, Conversation, Message, Page, Post, User, UserPreference
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
 
@@ -89,9 +91,105 @@ def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client
     conversation_id = int(response.headers["Location"].rsplit("/", 1)[1])
     messages = client.get(f"/messages/{conversation_id}").get_data(as_text=True)
     assert "Open saved messages" in messages
-    assert "Conversation options" in messages
     assert "Saved messages" in messages
     assert "✎" not in messages
+
+
+def test_profile_photo_upload_updates_the_profile_and_avatar_components(app, client, tmp_path):
+    create_logged_in_user(app, client, "avatar_member")
+    app.config["UPLOAD_FOLDER"] = str(tmp_path)
+
+    response = client.post(
+        "/profile/edit",
+        data={
+            "full_name": "Avery Stone",
+            "bio": "Hello there",
+            "location": "London",
+            "website": "",
+            "avatar": (io.BytesIO(b"test image bytes"), "profile.png"),
+        },
+        content_type="multipart/form-data",
+    )
+    assert response.status_code == 302
+
+    with app.app_context():
+        avatar_name = User.query.filter_by(username="avatar_member").one().avatar
+    assert avatar_name
+    assert client.get(f"/uploads/{avatar_name}").data == b"test image bytes"
+    profile = client.get("/profile").get_data(as_text=True)
+    feed = client.get("/feed").get_data(as_text=True)
+    assert f"/uploads/{avatar_name}" in profile
+    assert f"/uploads/{avatar_name}" in feed
+    assert "Choose photo" in client.get("/profile/edit").get_data(as_text=True)
+
+
+def test_mobile_navigation_is_available_on_authenticated_pages(app, client):
+    create_logged_in_user(app, client, username="mobile_member")
+    page = client.get("/feed").get_data(as_text=True)
+    assert 'aria-label="Mobile navigation"' in page
+    assert "<summary>More</summary>" in page
+    for label in ("Feed", "Friends", "Messages", "Groups", "Profile"):
+        assert f">{label}</a>" in page
+    for destination in ("/stories", "/pages", "/marketplace", "/settings"):
+        assert destination in page
+
+
+def test_post_has_working_share_action(client, app):
+    author_id = create_logged_in_user(app, client, "share_member")
+    with app.app_context():
+        db.session.add(Post(author_id=author_id, content="A shareable update"))
+        db.session.commit()
+        post_id = Post.query.one().id
+    page = client.get("/feed").get_data(as_text=True)
+    assert f'id="post-{post_id}"' in page
+    assert f'data-share-url="http://localhost/#post-{post_id}"' in page
+    assert 'class="share-post"' in page
+
+
+def test_group_membership_and_page_follow_persist(client, app):
+    create_logged_in_user(app, client, "social_member")
+    with app.app_context():
+        owner = User(
+            full_name="Group Owner",
+            username="group_owner",
+            email="group-owner@example.test",
+            is_verified=True,
+        )
+        owner.set_password("SecurePass123")
+        community = Community(name="Local group", owner=owner, privacy="Public")
+        page = Page(name="Local page", owner=owner)
+        db.session.add_all([owner, community, page])
+        db.session.commit()
+        community_id, page_id = community.id, page.id
+
+    response = client.post(f"/groups/{community_id}/membership")
+    assert response.status_code == 302
+    response = client.post(f"/pages/{page_id}/follow")
+    assert response.status_code == 302
+    with app.app_context():
+        community = db.session.get(Community, community_id)
+        page = db.session.get(Page, page_id)
+        assert community.members.count() == 1
+        assert page.followers.count() == 1
+
+
+def test_privacy_settings_are_saved_and_used_on_reload(client, app):
+    create_logged_in_user(app, client, "privacy_member")
+    response = client.post("/settings", data={
+        "action": "privacy",
+        "posts_audience": "Friends",
+        "friend_requests": "Friends of friends",
+    })
+    assert response.status_code == 200
+    with app.app_context():
+        preferences = UserPreference.query.one()
+        assert preferences.posts_audience == "Friends"
+        assert preferences.friend_requests == "Friends of friends"
+    page = client.get("/settings").get_data(as_text=True)
+    assert '<option value="Friends" selected>' in page
+    assert '<option value="Friends of friends" selected>' in page
+    feed = client.get("/feed").get_data(as_text=True)
+    assert '<option value="Friends" selected>' in feed
 
 
 def test_registration_completes_without_phone_or_otp(client, app):
@@ -256,6 +354,7 @@ def test_socket_messages_require_conversation_membership(app, client, monkeypatc
             })
             assert result["ok"] is True
             assert result["message"]["content"] == "Saved over socket"
+            assert result["message"]["avatar_url"] == ""
             assert on_message({
                 "conversation_id": conversation_id,
                 "content": "x" * 5001,

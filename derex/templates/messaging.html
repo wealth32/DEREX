@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "components/avatar.html" import user_avatar %}
 {% block title %}Messages — DEREX{% endblock %}
 {% block body %}
 {% include "components/header.html" %}
@@ -18,18 +19,18 @@
     <form class="self-conversation-form" method="post" action="{{ url_for('main.start_self_conversation') }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button type="submit" class="conversation-row self-conversation">
-        <span class="side-avatar">{{ current_user.full_name[0] }}</span>
+        {{ user_avatar(current_user) }}
         <span><strong>Saved messages</strong><small>Notes and files to yourself</small></span>
       </button>
     </form>
     {% for item in conversations %}
     <a class="conversation-row {% if conversation and conversation.id == item.id %}active{% endif %}"
        href="{{ url_for('main.messages', conversation_id=item.id) }}">
-      <span class="side-avatar">
-        {% if item.is_group or item.members|length == 1 %}{{ current_user.full_name[0] }}{% else %}
-          {% for member in item.members if member.id != current_user.id %}{{ member.full_name[0] }}{% endfor %}
-        {% endif %}
-      </span>
+      {% if item.is_group or item.members|length == 1 %}
+        {{ user_avatar(current_user) }}
+      {% else %}
+        {% for member in item.members if member.id != current_user.id %}{{ user_avatar(member) }}{% endfor %}
+      {% endif %}
       <span class="conversation-copy">
         <strong>{{ conversation_labels[item.id] }}</strong>
         <small>{% if latest_messages[item.id] %}{{ latest_messages[item.id].content }}{% else %}Start a conversation{% endif %}</small>
@@ -44,7 +45,7 @@
       <form method="post" action="{{ url_for('main.start_conversation', user_id=user.id) }}">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit">
-          <span class="side-avatar">{{ user.full_name[0] }}</span>
+          {{ user_avatar(user) }}
           <span><strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></span>
         </button>
       </form>
@@ -61,13 +62,12 @@
         <strong>{{ conversation_labels[conversation.id] }}</strong>
         {% if conversation.members|length == 1 %}<small class="chat-subtitle">Only you can see these messages</small>{% endif %}
       </div>
-      <button type="button" aria-label="More conversation actions">Conversation options</button>
     </header>
     <div class="chat-messages" id="chat-messages" aria-live="polite">
       {% for message in chat_messages %}
       <div class="chat-message {% if message.sender_id == current_user.id %}own{% endif %}"
            data-message-id="{{ message.id }}">
-        <span class="comment-avatar">{{ message.sender.full_name[0] }}</span>
+        {{ user_avatar(message.sender, "comment-avatar") }}
         <div>
           <strong>{{ message.sender.full_name }}</strong>
           <p>{{ message.content }}</p>

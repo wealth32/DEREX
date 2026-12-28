@@ -10,6 +10,18 @@ friendships = db.Table(
     db.Column("friend_id", db.Integer, db.ForeignKey("user.id"), primary_key=True),
 )
 
+community_members = db.Table(
+    "community_members",
+    db.Column("community_id", db.Integer, db.ForeignKey("community.id"), primary_key=True),
+    db.Column("user_id", db.Integer, db.ForeignKey("user.id"), primary_key=True),
+)
+
+page_followers = db.Table(
+    "page_followers",
+    db.Column("page_id", db.Integer, db.ForeignKey("page.id"), primary_key=True),
+    db.Column("user_id", db.Integer, db.ForeignKey("user.id"), primary_key=True),
+)
+
 
 class User(UserMixin, db.Model):
     id = db.Column(db.Integer, primary_key=True)
@@ -40,6 +52,14 @@ class User(UserMixin, db.Model):
 
     def check_password(self, password):
         return check_password_hash(self.password_hash, password)
+
+
+class UserPreference(db.Model):
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey("user.id"), nullable=False, unique=True)
+    posts_audience = db.Column(db.String(20), nullable=False, default="Public")
+    friend_requests = db.Column(db.String(30), nullable=False, default="Everyone")
+    user = db.relationship("User", backref=db.backref("preferences", uselist=False))
 
 
 @login_manager.user_loader
@@ -154,6 +174,7 @@ class Community(db.Model):
     cover = db.Column(db.String(255), default="")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     owner = db.relationship("User")
+    members = db.relationship("User", secondary=community_members, lazy="dynamic")
 
 
 class Page(db.Model):
@@ -165,6 +186,7 @@ class Page(db.Model):
     cover = db.Column(db.String(255), default="")
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     owner = db.relationship("User")
+    followers = db.relationship("User", secondary=page_followers, lazy="dynamic")
 
 
 class Listing(db.Model):

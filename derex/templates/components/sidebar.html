@@ -1,6 +1,7 @@
+{% from "components/avatar.html" import user_avatar %}
 <aside class="left-sidebar">
   <a href="{{ url_for('main.profile') }}" class="side-profile">
-    <span class="side-avatar">{{ current_user.full_name[0] }}</span>
+    {{ user_avatar(current_user) }}
     <strong>{{ current_user.full_name }}</strong>
   </a>
   <nav class="side-nav">
