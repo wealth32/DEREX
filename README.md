@@ -8,7 +8,7 @@ Tagline: **CONNECT. SHARE. BELONG.**
 
 - Registration with email, username, and password; login, logout, remember-me sessions, protected routes, and CSRF protection. Phone number is optional.
 - Persistent posts, comments, reactions, media uploads, profiles, and friend requests
-- Private and group conversations using Flask-SocketIO, with message delivery/read receipts, typing indicators, and live notifications
+- Private and group conversations using Flask-SocketIO, with image/video attachments, message delivery/read receipts, typing indicators, and live notifications
 - Optional Web Push notifications with per-account message, sound, preview, and browser-notification preferences
 - Stories, groups, public pages, marketplace listings, global search, settings, notifications, and admin controls
 - SQLite development database and PostgreSQL-compatible SQLAlchemy configuration

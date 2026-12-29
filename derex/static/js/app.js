@@ -535,6 +535,21 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   });
 
+  const attachmentInput = document.getElementById("chat-attachment");
+  const attachmentName = document.getElementById("chat-attachment-name");
+  const clearAttachment = document.getElementById("chat-attachment-clear");
+  function updateAttachmentSelection() {
+    const file = attachmentInput?.files?.[0];
+    if (attachmentName) attachmentName.textContent = file?.name || "";
+    if (clearAttachment) clearAttachment.hidden = !file;
+  }
+  attachmentInput?.addEventListener("change", updateAttachmentSelection);
+  clearAttachment?.addEventListener("click", () => {
+    if (attachmentInput) attachmentInput.value = "";
+    updateAttachmentSelection();
+    attachmentInput?.focus();
+  });
+
   if (realtimeSocket && window.DEREX_CONVERSATION) {
     const socket = realtimeSocket;
     const conversationId = window.DEREX_CONVERSATION;
@@ -618,6 +633,22 @@ document.addEventListener("DOMContentLoaded", () => {
       }
       const content = document.createElement("p");
       content.textContent = message.content;
+      if (message.content) details.append(content);
+      if (message.attachment?.url) {
+        let media;
+        if (message.attachment.content_type?.startsWith("video/")) {
+          media = document.createElement("video");
+          media.controls = true;
+          media.preload = "metadata";
+        } else {
+          media = document.createElement("img");
+          media.alt = message.attachment.name || "Chat attachment";
+          media.loading = "lazy";
+        }
+        media.className = "chat-attachment";
+        media.src = message.attachment.url;
+        details.append(media);
+      }
       const meta = document.createElement("small");
       meta.className = "chat-message-meta";
       const timestamp = document.createElement("time");
@@ -638,7 +669,7 @@ document.addEventListener("DOMContentLoaded", () => {
         meta.append(receipt);
       }
 
-      details.append(content, meta);
+      details.append(meta);
       row.append(avatar, details);
       box.appendChild(row);
       box.scrollTop = box.scrollHeight;
@@ -725,9 +756,45 @@ document.addEventListener("DOMContentLoaded", () => {
     });
 
     form?.addEventListener("submit", (event) => {
-      if (!socket.connected || !input || !sendButton) return;
+      if (!input || !sendButton) return;
       const content = input.value.trim();
-      if (!content) return;
+      const hasAttachment = Boolean(attachmentInput?.files?.length);
+      if (!content && !hasAttachment) {
+        event.preventDefault();
+        if (status) status.textContent = "Write a message or attach a photo or video.";
+        return;
+      }
+
+      if (hasAttachment) {
+        event.preventDefault();
+        stopTyping();
+        sendButton.disabled = true;
+        if (status) status.textContent = "Uploading attachment…";
+        fetch(form.action, {
+          method: "POST",
+          headers: { Accept: "application/json" },
+          body: new FormData(form),
+        }).then(async (response) => {
+          const result = await response.json().catch(() => ({}));
+          if (!response.ok || !result.ok) {
+            throw new Error(result.error || "Attachment could not be sent. Please try again.");
+          }
+          input.value = "";
+          input.style.height = "auto";
+          if (attachmentInput) attachmentInput.value = "";
+          updateAttachmentSelection();
+          if (status) status.textContent = "";
+          appendMessage(result.message);
+          input.focus();
+        }).catch((error) => {
+          if (status) status.textContent = error.message || "Attachment could not be sent. Please try again.";
+        }).finally(() => {
+          sendButton.disabled = false;
+        });
+        return;
+      }
+
+      if (!socket.connected) return;
 
       event.preventDefault();
       stopTyping();

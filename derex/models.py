@@ -186,12 +186,25 @@ class Message(db.Model):
     is_read = db.Column(db.Boolean, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow)
     sender = db.relationship("User")
+    media_blob = db.relationship(
+        "MessageMedia", back_populates="message", uselist=False,
+        cascade="all, delete-orphan",
+    )
     delivery_receipts = db.relationship(
         "MessageReceipt", back_populates="message", cascade="all, delete-orphan"
     )
     notification_links = db.relationship(
         "MessageNotification", back_populates="message", cascade="all, delete-orphan"
     )
+
+
+class MessageMedia(db.Model):
+    message_id = db.Column(
+        db.Integer, db.ForeignKey("message.id"), primary_key=True
+    )
+    content_type = db.Column(db.String(40), nullable=False)
+    data = db.Column(db.LargeBinary, nullable=False)
+    message = db.relationship("Message", back_populates="media_blob")
 
 
 class MessageReceipt(db.Model):

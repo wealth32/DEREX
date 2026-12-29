@@ -38,6 +38,11 @@ def message_payload(message):
             url_for("main.profile_photo", user_id=sender.id, v=sender.avatar)
             if sender.avatar else ""
         ),
+        "attachment": ({
+            "url": url_for("main.message_media", message_id=message.id),
+            "name": message.attachment,
+            "content_type": message.media_blob.content_type,
+        } if message.media_blob else None),
         "created_at": message.created_at.isoformat(),
     }
 
@@ -81,6 +86,9 @@ def create_message_notifications(message, conversation):
 def publish_message_notifications(message, notifications):
     app = current_app._get_current_object()
     sender = message.sender
+    message_preview = message.content[:160] or (
+        "Sent an attachment" if message.media_blob else "Sent you a message"
+    )
     for notification in notifications:
         recipient_id = notification.recipient_id
         preference = db.session.get(NotificationPreference, recipient_id)
@@ -107,7 +115,7 @@ def publish_message_notifications(message, notifications):
             "sender": sender.full_name,
             "sender_id": sender.id,
             "avatar_url": avatar_url,
-            "preview": message.content[:160] if show_preview else "Sent you a message",
+            "preview": message_preview if show_preview else "Sent you a message",
             "link": notification.link,
             "created_at": notification.created_at.isoformat(),
             "unread_count": unread_count,
@@ -122,7 +130,7 @@ def publish_message_notifications(message, notifications):
             push_payload = {
                 "id": notification.id,
                 "title": sender.full_name if show_preview else "Friend Hub",
-                "body": message.content[:160] if show_preview else "You have a new message",
+                "body": message_preview if show_preview else "You have a new message",
                 "icon": avatar_url if show_preview else url_for(
                     "static",
                     filename="images/friend-hub-logo.jpg",

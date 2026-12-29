@@ -11,7 +11,7 @@ from flask import (Blueprint, Response, abort, render_template, request, redirec
 from flask_login import login_required, current_user
 from ..extensions import db, socketio
 from ..models import (Post, Comment, Reaction, User, FriendRequest, Notification,
-                      Conversation, Message, Story, Community, Page, Listing,
+                      Conversation, Message, MessageMedia, Story, Community, Page, Listing,
                       UserPreference, ProfilePhoto, PostMedia, StoryMedia, UserBlock,
                       ContentReport, ThemePreference, StoryAudience, StoryView, Event,
                       EventInvite, NotificationPreference, PushSubscription,
@@ -84,6 +84,40 @@ def save_upload(file):
     name = f"{uuid4().hex}_{secure_filename(file.filename)}"
     file.save(os.path.join(main_bp.app.config["UPLOAD_FOLDER"], name))
     return name
+
+
+def read_message_attachment(upload):
+    if not upload or not upload.filename:
+        return None
+
+    extension = upload.filename.rsplit(".", 1)[-1].lower()
+    image_type = POST_IMAGE_TYPES.get(extension)
+    video_type = POST_VIDEO_TYPES.get(extension)
+    if not image_type and not video_type:
+        raise ValueError("Choose a PNG, JPEG, GIF, WebP, MP4, M4V, MOV, or WebM file.")
+
+    data = upload.stream.read(MAX_POST_MEDIA_BYTES + 1)
+    if len(data) > MAX_POST_MEDIA_BYTES:
+        raise ValueError("Chat attachments must be 20 MB or smaller.")
+
+    if image_type:
+        signature = image_type[1]
+        if extension == "webp":
+            valid = data.startswith(signature) and data[8:12] == b"WEBP"
+        elif isinstance(signature, tuple):
+            valid = any(data.startswith(prefix) for prefix in signature)
+        else:
+            valid = data.startswith(signature)
+        if not valid:
+            raise ValueError("That file does not look like a supported image.")
+    elif extension == "webm":
+        if not data.startswith(b"\x1aE\xdf\xa3"):
+            raise ValueError("That file does not look like a supported video.")
+    elif data[4:8] != b"ftyp":
+        raise ValueError("That file does not look like a supported video.")
+
+    filename = secure_filename(upload.filename) or f"attachment.{extension}"
+    return data, (image_type or video_type)[0], filename
 
 
 @main_bp.app_context_processor
@@ -187,6 +221,29 @@ def story_media(story_id):
     if filename == story.media and os.path.isfile(upload_path):
         return send_from_directory(main_bp.app.config["UPLOAD_FOLDER"], filename)
     abort(404)
+
+
+@main_bp.route("/message-media/<int:message_id>")
+@login_required
+def message_media(message_id):
+    message = db.session.get(Message, message_id)
+    if (
+        message is None or message.media_blob is None
+        or current_user not in message.conversation.members
+        or (not message.conversation.is_group and any(
+            member.id != current_user.id
+            and is_blocked_between(current_user.id, member.id)
+            for member in message.conversation.members
+        ))
+    ):
+        abort(404)
+    response = send_file(
+        BytesIO(message.media_blob.data),
+        mimetype=message.media_blob.content_type,
+        conditional=True,
+    )
+    response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 @main_bp.route("/feed")
@@ -763,6 +820,7 @@ def start_self_conversation():
 def send_message(conversation_id):
     conversation = db.session.get(Conversation, conversation_id)
     content = (request.form.get("content") or "").strip()
+    wants_json = request.accept_mimetypes.best == "application/json"
     if (
         conversation is None or current_user not in conversation.members
         or (not conversation.is_group and any(
@@ -773,21 +831,46 @@ def send_message(conversation_id):
     ):
         abort(404)
     if len(content) > 5000:
+        if wants_json:
+            return jsonify({"ok": False, "error": "Messages must be 5,000 characters or fewer."}), 400
         flash("Messages must be 5,000 characters or fewer.", "error")
         return redirect(url_for("main.messages", conversation_id=conversation_id))
-    if content:
-        message = Message(
-            conversation_id=conversation.id,
-            sender_id=current_user.id,
-            content=content,
-        )
-        db.session.add(message)
-        db.session.flush()
-        create_message_receipts(message, conversation)
-        notifications = create_message_notifications(message, conversation)
-        db.session.commit()
-        socketio.emit("message", message_payload(message), to=str(conversation.id))
-        publish_message_notifications(message, notifications)
+    try:
+        attachment = read_message_attachment(request.files.get("attachment"))
+    except ValueError as error:
+        if wants_json:
+            return jsonify({"ok": False, "error": str(error)}), 400
+        flash(str(error), "error")
+        return redirect(url_for("main.messages", conversation_id=conversation_id))
+    if not content and attachment is None:
+        error = "Write a message or attach a photo or video."
+        if wants_json:
+            return jsonify({"ok": False, "error": error}), 400
+        flash(error, "error")
+        return redirect(url_for("main.messages", conversation_id=conversation_id))
+
+    message = Message(
+        conversation_id=conversation.id,
+        sender_id=current_user.id,
+        content=content,
+        attachment=attachment[2] if attachment else "",
+    )
+    db.session.add(message)
+    db.session.flush()
+    if attachment:
+        db.session.add(MessageMedia(
+            message=message,
+            content_type=attachment[1],
+            data=attachment[0],
+        ))
+    create_message_receipts(message, conversation)
+    notifications = create_message_notifications(message, conversation)
+    db.session.commit()
+    payload = message_payload(message)
+    socketio.emit("message", payload, to=str(conversation.id))
+    publish_message_notifications(message, notifications)
+    if wants_json:
+        return jsonify({"ok": True, "message": payload})
     return redirect(url_for("main.messages", conversation_id=conversation_id))
 
 

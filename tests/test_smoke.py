@@ -7,7 +7,7 @@ from derex import create_app
 from derex.extensions import db, socketio
 from derex.models import (
     Community, ContentReport, Conversation, Event, EventInvite, FriendRequest,
-    Message, MessageNotification, MessageReceipt, Notification,
+    Message, MessageMedia, MessageNotification, MessageReceipt, Notification,
     NotificationPreference, Page, Post, PostMedia, ProfilePhoto, PushSubscription,
     Story, StoryAudience, StoryMedia, StoryView, ThemePreference, User, UserBlock,
     UserPreference,
@@ -666,6 +666,76 @@ def test_direct_message_creates_notification_for_other_members(app, client):
         assert notification.link == f"/messages/{conversation_id}"
         assert Message.query.filter_by(conversation_id=conversation_id).count() == 2
     socket.disconnect()
+
+
+def test_chat_attachments_validate_media_and_require_conversation_membership(app):
+    sender_client = app.test_client()
+    sender_id = create_logged_in_user(app, sender_client, "attachment_sender")
+    with app.app_context():
+        sender = db.session.get(User, sender_id)
+        recipient = User(
+            full_name="Attachment Recipient",
+            username="attachment_recipient",
+            email="attachment-recipient@example.test",
+            is_verified=True,
+        )
+        recipient.set_password("SecurePass123")
+        conversation = Conversation(members=[sender, recipient])
+        db.session.add_all([recipient, conversation])
+        db.session.commit()
+        conversation_id = conversation.id
+        recipient_id = recipient.id
+
+    recipient_client = app.test_client()
+    recipient_login = recipient_client.post("/login", data={
+        "identity": "attachment_recipient",
+        "password": "SecurePass123",
+    })
+    assert recipient_login.status_code == 302
+
+    invalid = sender_client.post(
+        f"/conversation/{conversation_id}/message",
+        data={
+            "attachment": (io.BytesIO(b"not an image"), "photo.png"),
+        },
+        content_type="multipart/form-data",
+        headers={"Accept": "application/json"},
+    )
+    assert invalid.status_code == 400
+    assert invalid.json["ok"] is False
+
+    sent = sender_client.post(
+        f"/conversation/{conversation_id}/message",
+        data={
+            "attachment": (io.BytesIO(b"\x89PNG\r\n\x1a\nimage"), "photo.png"),
+        },
+        content_type="multipart/form-data",
+        headers={"Accept": "application/json"},
+    )
+    assert sent.status_code == 200
+    assert sent.json["ok"] is True
+    attachment = sent.json["message"]["attachment"]
+    assert attachment["name"] == "photo.png"
+    assert attachment["content_type"] == "image/png"
+
+    media_response = sender_client.get(attachment["url"])
+    assert media_response.status_code == 200
+    assert media_response.mimetype == "image/png"
+    assert media_response.data == b"\x89PNG\r\n\x1a\nimage"
+    assert media_response.headers["Cache-Control"] == "private, no-store"
+    assert recipient_client.get(attachment["url"]).data == media_response.data
+
+    outsider_client = app.test_client()
+    create_logged_in_user(app, outsider_client, "attachment_outsider")
+    assert outsider_client.get(attachment["url"]).status_code == 404
+    with app.app_context():
+        message = Message.query.filter_by(conversation_id=conversation_id).one()
+        assert message.sender_id == sender_id
+        assert message.content == ""
+        assert db.session.get(MessageMedia, message.id).data == b"\x89PNG\r\n\x1a\nimage"
+        assert MessageReceipt.query.filter_by(
+            message_id=message.id, user_id=recipient_id
+        ).one()
 
 
 def test_two_accounts_receive_realtime_message_and_read_receipts(app):

@@ -42,7 +42,11 @@
           <span class="conversation-line conversation-preview-line">
             <small>
               {% if latest_messages[item.id] %}
-                {% if latest_messages[item.id].sender_id == current_user.id %}You: {% endif %}{{ latest_messages[item.id].content|truncate(42, True) }}
+                {% if latest_messages[item.id].sender_id == current_user.id %}You: {% endif %}
+                {% if latest_messages[item.id].content %}{{ latest_messages[item.id].content|truncate(42, True) }}
+                {% elif latest_messages[item.id].media_blob %}
+                  {{ "Video" if latest_messages[item.id].media_blob.content_type.startswith('video/') else "Photo" }} attachment
+                {% else %}Message{% endif %}
               {% else %}Start a conversation{% endif %}
             </small>
             {% if unread_counts[item.id] %}<span class="conversation-unread" aria-label="{{ unread_counts[item.id] }} unread messages">{{ unread_counts[item.id] }}</span>{% endif %}
@@ -101,7 +105,17 @@
           {% if conversation.is_group and message.sender_id != current_user.id %}
           <strong>{{ message.sender.full_name }}</strong>
           {% endif %}
-          <p>{{ message.content }}</p>
+          {% if message.content %}<p>{{ message.content }}</p>{% endif %}
+          {% if message.media_blob %}
+            {% set media_url = url_for('main.message_media', message_id=message.id) %}
+            {% if message.media_blob.content_type.startswith('video/') %}
+            <video class="chat-attachment" src="{{ media_url }}" controls preload="metadata"></video>
+            {% else %}
+            <a class="chat-attachment-link" href="{{ media_url }}" target="_blank" rel="noopener">
+              <img class="chat-attachment" src="{{ media_url }}" alt="{{ message.attachment }}" loading="lazy">
+            </a>
+            {% endif %}
+          {% endif %}
           <small class="chat-message-meta">
             <time datetime="{{ message.created_at.isoformat() }}">{{ message.created_at.strftime('%I:%M %p') }}</time>
             {% if message.sender_id == current_user.id and conversation.members|length > 1 %}
@@ -126,10 +140,17 @@
     </div>
     <p class="chat-status" id="chat-status" aria-live="polite"></p>
     <form class="chat-composer" method="post"
+          enctype="multipart/form-data"
           action="{{ url_for('main.send_message', conversation_id=conversation.id) }}">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="chat-attach-button" for="chat-attachment">Attach</label>
+      <input id="chat-attachment" class="visually-hidden" type="file" name="attachment"
+             accept="image/png,image/jpeg,image/gif,image/webp,video/mp4,video/x-m4v,video/quicktime,video/webm"
+             aria-label="Attach a photo or video">
+      <span class="chat-attachment-name" id="chat-attachment-name" aria-live="polite"></span>
+      <button class="chat-attachment-clear" id="chat-attachment-clear" type="button" hidden>Remove</button>
       <textarea name="content" placeholder="Write a message" autocomplete="off"
-                maxlength="5000" required aria-label="Message" rows="1"></textarea>
+                maxlength="5000" aria-label="Message" rows="1"></textarea>
       <button type="submit">Send</button>
     </form>
     {% else %}
