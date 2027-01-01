@@ -2,23 +2,103 @@
 {% block title %}Create account — Friend Hub{% endblock %}
 {% block body %}
 <main class="auth-page register-page">
-  <section class="auth-aside"><a class="brand brand-light" href="/"><img class="brand-mark" src="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}" alt=""><span>Friend Hub</span></a><div><p class="eyebrow">JOIN FRIEND HUB</p><h1>Make meaningful connections.</h1></div></section>
-  <section class="auth-panel"><form class="auth-form" method="post">
-    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-    <div class="auth-heading"><p>CREATE YOUR ACCOUNT</p><h2>Become part of Friend Hub</h2></div>
-    <div class="form-grid">
-      <label>Full name<input name="full_name" required></label>
-      <label>Username<input name="username" pattern="[a-zA-Z0-9_]+" required></label>
-      <label>Email address<input name="email" type="email" required></label>
-      <label>Phone number <span>(optional)</span><input name="phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+1 415 555 2671" pattern="\+[1-9][0-9]{7,14}" title="Include your country calling code, for example +14155552671"></label>
-      <label>Password<input name="password" type="password" minlength="8" required></label>
-      <label>Confirm password<input name="confirm_password" type="password" minlength="8" required></label>
-      <label>Date of birth<input name="date_of_birth" type="date"></label>
-      <label>Gender <span>(optional)</span><select name="gender"><option value="">Prefer not to say</option><option>Woman</option><option>Man</option><option>Non-binary</option><option>Other</option></select></label>
+  <section class="auth-aside" aria-label="Friend Hub">
+    <a class="brand brand-light" href="{{ url_for('auth.landing') }}">
+      <img class="brand-mark" src="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}" alt="">
+      <span>Friend Hub</span>
+    </a>
+    <div class="auth-aside-copy">
+      <p class="eyebrow">JOIN FRIEND HUB</p>
+      <h1>Make room for your people.</h1>
+      <p>Create an account to find friends, follow conversations, and build community.</p>
     </div>
-    <label class="check terms"><input type="checkbox" name="terms" required> I agree to the Terms of Service and Privacy Policy.</label>
-    <button class="button button-primary full" type="submit">Create account</button>
-    <p class="auth-switch">Already a member? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
-  </form></section>
+    <div class="auth-aside-footer"><span>FRIEND HUB</span><span>CONNECT. SHARE. BELONG.</span></div>
+  </section>
+  <section class="auth-panel" aria-labelledby="register-heading">
+    <form class="auth-form" method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <div class="auth-heading">
+        <p>CREATE YOUR ACCOUNT</p>
+        <h2 id="register-heading">Become part of Friend Hub</h2>
+        <span>A few details to get your profile started.</span>
+      </div>
+      <div class="auth-section-heading">
+        <h3>Your details</h3>
+        <span>Fields marked optional can be added later.</span>
+      </div>
+      <div class="form-grid register-fields">
+        <div class="auth-field">
+          <label for="register-full-name">Full name</label>
+          <input id="register-full-name" name="full_name" autocomplete="name"
+                 autocapitalize="words" required value="{{ request.form.get('full_name', '') }}">
+        </div>
+        <div class="auth-field">
+          <label for="register-username">Username</label>
+          <input id="register-username" name="username" autocomplete="username"
+                 autocapitalize="none" spellcheck="false" pattern="[a-zA-Z0-9_]+"
+                 title="Use letters, numbers, and underscores only." required
+                 value="{{ request.form.get('username', '') }}">
+          <small class="form-hint">Letters, numbers, and underscores.</small>
+        </div>
+        <div class="auth-field">
+          <label for="register-email">Email address</label>
+          <input id="register-email" name="email" type="email" autocomplete="email"
+                 autocapitalize="none" required value="{{ request.form.get('email', '') }}">
+        </div>
+        <div class="auth-field">
+          <label for="register-phone">Phone number <span class="field-optional">optional</span></label>
+          <input id="register-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel"
+                 placeholder="+1 415 555 2671" pattern="\+[1-9][0-9]{7,14}"
+                 title="Include your country calling code, for example +14155552671"
+                 aria-describedby="phone-hint" value="{{ request.form.get('phone', '') }}">
+          <small class="form-hint" id="phone-hint">Include your country code if you add a number.</small>
+        </div>
+        <div class="auth-field">
+          <label for="register-password">Password</label>
+          <div class="password-field">
+            <input id="register-password" name="password" type="password" autocomplete="new-password"
+                   minlength="8" aria-describedby="password-hint" required>
+            <button type="button" class="password-toggle" aria-controls="register-password"
+                    aria-label="Show password" aria-pressed="false" data-password-label="password">Show</button>
+          </div>
+          <small class="form-hint" id="password-hint">Use at least 8 characters.</small>
+        </div>
+        <div class="auth-field">
+          <label for="register-confirm-password">Confirm password</label>
+          <div class="password-field">
+            <input id="register-confirm-password" name="confirm_password" type="password"
+                   autocomplete="new-password" minlength="8" data-password-confirm required>
+            <button type="button" class="password-toggle" aria-controls="register-confirm-password"
+                    aria-label="Show password confirmation" aria-pressed="false"
+                    data-password-label="password confirmation">Show</button>
+          </div>
+          <small class="form-hint password-match-feedback" data-password-match aria-live="polite"></small>
+        </div>
+        <div class="auth-field">
+          <label for="register-date-of-birth">Date of birth <span class="field-optional">optional</span></label>
+          <input id="register-date-of-birth" name="date_of_birth" type="date" autocomplete="bday"
+                 value="{{ request.form.get('date_of_birth', '') }}">
+        </div>
+        <div class="auth-field">
+          <label for="register-gender">Gender <span class="field-optional">optional</span></label>
+          {% set selected_gender = request.form.get('gender', '') %}
+          <select id="register-gender" name="gender">
+            <option value="" {% if not selected_gender %}selected{% endif %}>Prefer not to say</option>
+            <option value="Woman" {% if selected_gender == "Woman" %}selected{% endif %}>Woman</option>
+            <option value="Man" {% if selected_gender == "Man" %}selected{% endif %}>Man</option>
+            <option value="Non-binary" {% if selected_gender == "Non-binary" %}selected{% endif %}>Non-binary</option>
+            <option value="Other" {% if selected_gender == "Other" %}selected{% endif %}>Other</option>
+          </select>
+        </div>
+      </div>
+      <label class="check terms" for="register-terms">
+        <input id="register-terms" type="checkbox" name="terms" required
+               {% if request.form.get('terms') %}checked{% endif %}>
+        <span>I agree to the Terms of Service and Privacy Policy.</span>
+      </label>
+      <button class="button button-primary full" type="submit">Create account</button>
+      <p class="auth-switch">Already a member? <a href="{{ url_for('auth.login') }}">Sign in</a></p>
+    </form>
+  </section>
 </main>
 {% endblock %}

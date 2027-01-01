@@ -120,6 +120,31 @@ def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client
     assert "✎" not in messages
 
 
+def test_auth_forms_retain_non_sensitive_values_after_validation_errors(client):
+    registration = register_account(
+        client,
+        "form_recovery",
+        phone="4155552671",
+    )
+    registration_page = registration.get_data(as_text=True)
+    assert registration.status_code == 200
+    assert 'value="Avery Stone"' in registration_page
+    assert 'value="form_recovery"' in registration_page
+    assert 'value="form_recovery@example.test"' in registration_page
+    assert 'value="4155552671"' in registration_page
+    assert 'value="SecurePass123"' not in registration_page
+    assert 'data-password-match' in registration_page
+
+    login = client.post("/login", data={
+        "identity": "unknown@example.test",
+        "password": "do-not-retain-this",
+    })
+    login_page = login.get_data(as_text=True)
+    assert login.status_code == 200
+    assert 'value="unknown@example.test"' in login_page
+    assert 'value="do-not-retain-this"' not in login_page
+
+
 def test_feed_dashboard_shows_engaged_posts_and_recent_notifications(app, client):
     user_id = create_logged_in_user(app, client, "dashboard_member")
     with app.app_context():

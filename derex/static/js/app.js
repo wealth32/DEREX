@@ -510,12 +510,38 @@ document.addEventListener("DOMContentLoaded", () => {
 
   document.querySelectorAll(".password-toggle").forEach((button) => {
     button.addEventListener("click", () => {
-      const input = button.parentElement.querySelector("input");
+      const input = document.getElementById(button.getAttribute("aria-controls"))
+        || button.parentElement.querySelector("input");
+      if (!input) return;
       const show = input.type === "password";
       input.type = show ? "text" : "password";
       button.textContent = show ? "Hide" : "Show";
+      button.setAttribute("aria-label", `${show ? "Hide" : "Show"} ${button.dataset.passwordLabel || "password"}`);
+      button.setAttribute("aria-pressed", String(show));
     });
   });
+
+  const signupPassword = document.getElementById("register-password");
+  const signupConfirmation = document.getElementById("register-confirm-password");
+  const passwordMatchFeedback = document.querySelector("[data-password-match]");
+  if (signupPassword && signupConfirmation && passwordMatchFeedback) {
+    function updatePasswordMatch() {
+      const hasConfirmation = signupConfirmation.value.length > 0;
+      const passwordsMatch = signupPassword.value === signupConfirmation.value;
+      signupConfirmation.setCustomValidity(
+        hasConfirmation && !passwordsMatch ? "Passwords do not match." : "",
+      );
+      signupConfirmation.setAttribute("aria-invalid", String(hasConfirmation && !passwordsMatch));
+      passwordMatchFeedback.textContent = !hasConfirmation
+        ? ""
+        : passwordsMatch ? "Passwords match." : "Passwords do not match.";
+      passwordMatchFeedback.classList.toggle("is-valid", hasConfirmation && passwordsMatch);
+      passwordMatchFeedback.classList.toggle("is-invalid", hasConfirmation && !passwordsMatch);
+    }
+
+    signupPassword.addEventListener("input", updatePasswordMatch);
+    signupConfirmation.addEventListener("input", updatePasswordMatch);
+  }
 
   document.querySelectorAll(".toast").forEach((toast) => {
     setTimeout(() => toast.classList.add("leaving"), 3800);
