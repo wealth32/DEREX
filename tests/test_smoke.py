@@ -209,7 +209,10 @@ def test_profile_photo_upload_updates_the_profile_and_avatar_components(app, cli
     feed = client.get("/feed").get_data(as_text=True)
     assert f"/profile-photo/{user_id}" in profile
     assert f"/profile-photo/{user_id}" in feed
-    assert "Choose photo" in client.get("/profile/edit").get_data(as_text=True)
+    edit_page = client.get("/profile/edit").get_data(as_text=True)
+    assert "Choose photo" in edit_page
+    assert 'class="content-column profile-edit-page"' in edit_page
+    assert '<aside class="left-sidebar"><aside class="left-sidebar">' not in edit_page
 
 
 def test_invalid_profile_photo_is_rejected(client, app):
