@@ -6,6 +6,15 @@
 <main class="app-shell">
   {% include "components/sidebar.html" %}
   <section class="feed-column">
+    <header class="feed-intro">
+      <div>
+        <p class="eyebrow">YOUR COMMUNITY, AT A GLANCE</p>
+        <h1>Good to see you, {{ current_user.full_name.split()[0] }}</h1>
+        <p>Catch up with your people and share what matters.</p>
+      </div>
+      <a class="feed-inbox-link" href="{{ url_for('main.messages') }}">Open messages</a>
+    </header>
+    <div class="stories-heading"><h2>Stories</h2><a href="{{ url_for('main.stories') }}">View all</a></div>
     <div class="stories-row">
       <a class="story-card add-story" href="{{ url_for('main.stories') }}">
         <div class="story-gradient"></div>{{ user_avatar(current_user, "story-avatar") }}
@@ -21,6 +30,7 @@
         {{ user_avatar(story.author, "story-avatar") }}
         <strong>{{ story.author.full_name.split()[0] }}</strong>
         {% if story.media_type == "video" %}<span class="story-video-label">Video story</span>{% endif %}
+      </a>
       {% endfor %}
     </div>
     <form class="composer panel" method="post" action="{{ url_for('main.create_post') }}" enctype="multipart/form-data">
@@ -69,10 +79,10 @@
       {% if post.media %}
         {% if post.media_type == "video" %}<video class="post-media" src="{{ url_for('main.post_media', post_id=post.id) }}" controls preload="metadata"></video>{% else %}<img class="post-media" src="{{ url_for('main.post_media', post_id=post.id) }}" alt="Post media">{% endif %}
       {% endif %}
-      <div class="post-counts"><span>{{ post.reactions.count() }} reactions</span><span>{{ post.comments.count() }} comments</span></div>
+      <div class="post-counts"><span>{{ post_activity[post.id][0] }} reactions</span><span>{{ post_activity[post.id][1] }} comments</span></div>
       <div class="post-actions">
-        <form method="post" action="{{ url_for('main.react', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="Like"><button>Like</button></form>
-        <button onclick="document.getElementById('comment-{{ post.id }}').focus()">Comment</button>
+        <form method="post" action="{{ url_for('main.react', post_id=post.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><input type="hidden" name="kind" value="Like"><button type="submit">Like</button></form>
+        <button type="button" onclick="document.getElementById('comment-{{ post.id }}').focus()">Comment</button>
         <button type="button" class="share-post" data-share-url="{{ request.host_url }}#post-{{ post.id }}">Share</button>
       </div>
       <div class="comments">
@@ -87,7 +97,34 @@
     {% endfor %}
   </section>
   <aside class="right-sidebar">
-    <section><div class="section-title"><h3>People you may know</h3></div>
+    <section class="sidebar-card">
+      <div class="section-title"><h3>Trending discussions</h3><span>From your feed</span></div>
+      {% for post in trending_posts %}
+      <a class="trending-item" href="#post-{{ post.id }}">
+        <span class="trending-rank">0{{ loop.index }}</span>
+        <span class="trending-copy">
+          <strong>{{ post.content|truncate(58, True) if post.content else "A photo shared by " ~ post.author.full_name }}</strong>
+          <small>{{ post_activity[post.id][0] }} reactions · {{ post_activity[post.id][1] }} comments</small>
+        </span>
+      </a>
+      {% else %}
+      <p class="muted-copy">Discussions from your network will appear here.</p>
+      {% endfor %}
+      <a class="sidebar-card-link" href="{{ url_for('main.discover') }}">Explore your network</a>
+    </section>
+    <section class="sidebar-card activity-card">
+      <div class="section-title"><h3>Recent activity</h3><a href="{{ url_for('main.notifications') }}">See all</a></div>
+      {% for notification in recent_notifications %}
+      <a class="activity-item" href="{% if notification.link and notification.link != '/' %}{{ notification.link }}{% else %}{{ url_for('main.notifications') }}{% endif %}">
+        {% if notification.actor %}{{ user_avatar(notification.actor, "activity-avatar") }}{% else %}<span class="activity-avatar activity-avatar-fallback">FH</span>{% endif %}
+        <span><strong>{{ notification.actor.full_name if notification.actor else "Friend Hub" }}</strong><small>{{ notification.text|truncate(64, True) }}</small></span>
+      </a>
+      {% else %}
+      <p class="muted-copy">You are all caught up. New activity will appear here.</p>
+      {% endfor %}
+    </section>
+    <section class="sidebar-card">
+      <div class="section-title"><h3>People you may know</h3><a href="{{ url_for('main.friends') }}">See all</a></div>
       {% for user in users[:4] %}<div class="suggestion">{{ user_avatar(user) }}<div><strong>{{ user.full_name }}</strong><small>@{{ user.username }}</small></div><form method="post" action="{{ url_for('main.send_friend_request', user_id=user.id) }}"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}"><button>Connect</button></form></div>{% else %}<p class="muted-copy">Verified members will appear here as they join.</p>{% endfor %}
     </section>
   </aside>

@@ -9,8 +9,8 @@ from derex.models import (
     Community, ContentReport, Conversation, Event, EventInvite, FriendRequest,
     Message, MessageMedia, MessageNotification, MessageReceipt, Notification,
     NotificationPreference, Page, Post, PostMedia, ProfilePhoto, PushSubscription,
-    Story, StoryAudience, StoryMedia, StoryView, ThemePreference, User, UserBlock,
-    UserPreference,
+    Reaction, Story, StoryAudience, StoryMedia, StoryView, ThemePreference, User,
+    UserBlock, UserPreference,
 )
 from derex.sockets import on_message
 from flask_login import login_user, logout_user
@@ -118,6 +118,40 @@ def test_navigation_and_composer_use_text_labels_without_icon_glyphs(app, client
     assert "New message" in messages
     assert "Saved messages" in messages
     assert "✎" not in messages
+
+
+def test_feed_dashboard_shows_engaged_posts_and_recent_notifications(app, client):
+    user_id = create_logged_in_user(app, client, "dashboard_member")
+    with app.app_context():
+        member = db.session.get(User, user_id)
+        friend = User(
+            full_name="Morgan Lee",
+            username="dashboard_friend",
+            email="dashboard_friend@example.test",
+            is_verified=True,
+        )
+        friend.set_password("SecurePass123")
+        post = Post(author_id=member.id, content="A thoughtful community update")
+        db.session.add_all([friend, post])
+        db.session.flush()
+        db.session.add(Reaction(user_id=friend.id, post_id=post.id))
+        db.session.add(Notification(
+            recipient_id=member.id,
+            actor_id=friend.id,
+            kind="friend",
+            text="sent you a friend request",
+            link="/friends",
+        ))
+        db.session.commit()
+
+    response = client.get("/feed")
+    page = response.get_data(as_text=True)
+    assert response.status_code == 200
+    assert "Trending discussions" in page
+    assert "A thoughtful community update" in page
+    assert "1 reactions" in page
+    assert "Recent activity" in page
+    assert "sent you a friend request" in page
 
 
 def test_profile_photo_upload_updates_the_profile_and_avatar_components(app, client):

@@ -250,6 +250,18 @@ def message_media(message_id):
 @login_required
 def feed():
     posts = visible_posts_query(current_user).order_by(Post.created_at.desc()).all()
+    post_activity = {
+        post.id: (post.reactions.count(), post.comments.count())
+        for post in posts
+    }
+    trending_posts = sorted(
+        (post for post in posts if sum(post_activity[post.id]) > 0),
+        key=lambda post: (sum(post_activity[post.id]), post.created_at),
+        reverse=True,
+    )[:3]
+    recent_notifications = Notification.query.filter_by(
+        recipient_id=current_user.id
+    ).order_by(Notification.created_at.desc()).limit(3).all()
     hidden_user_ids = blocked_user_ids(current_user.id)
     users = User.query.filter(
         User.id != current_user.id,
@@ -271,7 +283,9 @@ def feed():
             seen_story_authors.add(story.author_id)
     preferences = UserPreference.query.filter_by(user_id=current_user.id).first()
     return render_template("feed.html", posts=posts, users=users, story_users=story_users,
-                           default_audience=preferences.posts_audience if preferences else "Public")
+                           default_audience=preferences.posts_audience if preferences else "Public",
+                           post_activity=post_activity, trending_posts=trending_posts,
+                           recent_notifications=recent_notifications)
 
 
 @main_bp.route("/notifications")

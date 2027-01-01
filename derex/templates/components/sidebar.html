@@ -2,21 +2,23 @@
 <aside class="left-sidebar">
   <a href="{{ url_for('main.profile') }}" class="side-profile">
     {{ user_avatar(current_user) }}
-    <strong>{{ current_user.full_name }}</strong>
+    <span><strong>{{ current_user.full_name }}</strong><small>View your profile</small></span>
   </a>
-  <nav class="side-nav">
-    <a href="{{ url_for('main.feed') }}"><span>News Feed</span></a>
-    <a href="{{ url_for('main.notifications') }}"><span data-unread-label>Notifications{% if unread %} ({{ unread }}){% endif %}</span></a>
-    <a href="{{ url_for('main.messages') }}"><span>Messages</span></a>
-    <a href="{{ url_for('main.friends') }}"><span>Friends</span></a>
-    <a href="{{ url_for('main.discover') }}"><span>Discover</span></a>
-    <a href="{{ url_for('main.events') }}"><span>Events</span></a>
-    <a href="{{ url_for('main.stories') }}"><span>Stories</span></a>
-    <a href="{{ url_for('main.groups') }}"><span>Groups</span></a>
-    <a href="{{ url_for('main.pages') }}"><span>Pages</span></a>
-    <a href="{{ url_for('main.marketplace') }}"><span>Marketplace</span></a>
+  <nav class="side-nav" aria-label="Main navigation">
+    <p class="side-nav-label">Your space</p>
+    <a href="{{ url_for('main.feed') }}"{% if request.endpoint == 'main.feed' %} aria-current="page"{% endif %}><span>News Feed</span></a>
+    <a href="{{ url_for('main.notifications') }}"{% if request.endpoint == 'main.notifications' %} aria-current="page"{% endif %}><span data-unread-label>Notifications{% if unread %} ({{ unread }}){% endif %}</span></a>
+    <a href="{{ url_for('main.messages') }}"{% if request.endpoint == 'main.messages' %} aria-current="page"{% endif %}><span>Messages</span></a>
+    <p class="side-nav-label">Your network</p>
+    <a href="{{ url_for('main.friends') }}"{% if request.endpoint == 'main.friends' %} aria-current="page"{% endif %}><span>Friends</span></a>
+    <a href="{{ url_for('main.discover') }}"{% if request.endpoint == 'main.discover' %} aria-current="page"{% endif %}><span>Discover</span></a>
+    <a href="{{ url_for('main.events') }}"{% if request.endpoint == 'main.events' %} aria-current="page"{% endif %}><span>Events</span></a>
+    <a href="{{ url_for('main.stories') }}"{% if request.endpoint == 'main.stories' %} aria-current="page"{% endif %}><span>Stories</span></a>
+    <a href="{{ url_for('main.groups') }}"{% if request.endpoint == 'main.groups' %} aria-current="page"{% endif %}><span>Groups</span></a>
+    <a href="{{ url_for('main.pages') }}"{% if request.endpoint == 'main.pages' %} aria-current="page"{% endif %}><span>Pages</span></a>
+    <a href="{{ url_for('main.marketplace') }}"{% if request.endpoint == 'main.marketplace' %} aria-current="page"{% endif %}><span>Marketplace</span></a>
   </nav>
-  <nav class="side-footer">
+  <nav class="side-footer" aria-label="Account settings">
     {% if current_user.is_admin %}<a href="{{ url_for('admin.dashboard') }}">Admin Centre</a>{% endif %}
     <a href="{{ url_for('main.settings') }}">Settings</a>
     <a href="{{ url_for('auth.logout') }}">Sign out</a>

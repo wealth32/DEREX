@@ -4,16 +4,35 @@
     <img class="brand-mark" src="{{ url_for('static', filename='images/friend-hub-logo.jpg') }}" alt="">
     <span>Friend Hub</span>
   </a>
-  <form class="global-search" action="{{ url_for('main.search') }}" role="search">
+  <form class="global-search" action="{{ url_for('main.search') }}" role="search" aria-label="Search Friend Hub">
     <svg viewBox="0 0 24 24"><path d="M10.5 18a7.5 7.5 0 1 1 5.29-12.79A7.5 7.5 0 0 1 10.5 18Zm0-12.5a5 5 0 1 0 0 10 5 5 0 0 0 0-10Zm9.5 16-5.2-5.2 1.42-1.42 5.2 5.2Z"/></svg>
-    <input name="q" placeholder="Search Friend Hub" value="{{ q|default('') }}">
+    <input name="q" placeholder="Search people, posts, and groups" value="{{ q|default('') }}" autocomplete="off">
   </form>
-  <nav class="top-actions">
-    <a href="{{ url_for('main.feed') }}" title="Home">Home</a>
-    <a href="{{ url_for('main.messages') }}" title="Messages">Messages</a>
-    <a href="{{ url_for('main.notifications') }}" title="Notifications" aria-label="Notifications{% if unread %}, {{ unread }} unread{% endif %}" class="notify-link">
-      Notifications<b data-unread-badge{% if not unread %} hidden{% endif %}>{{ unread if unread < 100 else '99+' if unread else '' }}</b>
+  <nav class="top-actions" aria-label="Account navigation">
+    <a class="top-action-link{% if request.endpoint == 'main.feed' %} is-active{% endif %}" href="{{ url_for('main.feed') }}" title="Home" aria-label="Home">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/></svg>
+      <span>Home</span>
     </a>
-    <a href="{{ url_for('main.profile') }}" class="avatar-link" title="Profile">{{ user_avatar(current_user, "avatar-face") }}</a>
+    <a class="top-action-link{% if request.endpoint == 'main.messages' %} is-active{% endif %}" href="{{ url_for('main.messages') }}" title="Messages" aria-label="Messages">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z"/></svg>
+      <span>Messages</span>
+    </a>
+    <a class="top-action-link notify-link{% if request.endpoint == 'main.notifications' %} is-active{% endif %}" href="{{ url_for('main.notifications') }}" title="Notifications" aria-label="Notifications{% if unread %}, {{ unread }} unread{% endif %}">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 9a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9M10 21h4"/></svg>
+      <span>Notifications</span>
+      <b data-unread-badge{% if not unread %} hidden{% endif %}>{{ unread if unread < 100 else '99+' if unread else '' }}</b>
+    </a>
+    <details class="account-menu">
+      <summary class="avatar-link" aria-label="Open account menu" title="Account menu">{{ user_avatar(current_user, "avatar-face") }}</summary>
+      <div class="account-menu-panel">
+        <div class="account-menu-identity">
+          {{ user_avatar(current_user, "account-menu-avatar") }}
+          <span><strong>{{ current_user.full_name }}</strong><small>@{{ current_user.username }}</small></span>
+        </div>
+        <a href="{{ url_for('main.profile') }}">View profile</a>
+        <a href="{{ url_for('main.settings') }}">Account settings</a>
+        <a href="{{ url_for('auth.logout') }}">Sign out</a>
+      </div>
+    </details>
   </nav>
 </header>
